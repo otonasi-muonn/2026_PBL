@@ -95,3 +95,97 @@
   width: 100%;
   resize: vertical;
 }
+
+.my-page-error {
+  color: #b42318;
+  font-size: 0.875rem;
+  font-weight: 700;
+}
+
+/* 最近の褒め言葉（1 件ずつ評価できる） */
+.my-page-praise-list {
+  display: grid;
+  margin: 0;
+  padding: 0;
+  gap: 20px;
+  list-style: none;
+}
+
+.my-page-praise-item + .my-page-praise-item {
+  border-top: 1px dashed var(--ui-line);
+  padding-top: 20px;
+}
+
+.my-page-praise-task {
+  margin: 0;
+  color: var(--ui-muted);
+  font-size: 0.875rem;
+}
+
+/* 研究用データの書き出し */
+.my-page-research-text {
+  margin: 0 0 12px;
+  font-size: 0.9rem;
+}
+
+.my-page-subheading {
+  margin: 20px 0 8px;
+  font-size: 1rem;
+}
+
+.my-page-research-facts {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: 6px 16px;
+  margin: 0 0 8px;
+  font-size: 0.875rem;
+}
+
+.my-page-research-facts dt {
+  font-weight: 700;
+}
+
+.my-page-research-facts dd {
+  margin: 0;
+}
+
+.my-page-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.my-page-export-preview {
+  margin-top: 16px;
+  border-top: 1px dashed var(--ui-line);
+}
+
+.my-page-export-summary {
+  margin: 0 0 12px;
+  padding-left: 20px;
+  font-size: 0.9rem;
+}
+
+.my-page-json-details {
+  margin-bottom: 12px;
+  font-size: 0.875rem;
+}
+
+.my-page-json-preview {
+  max-height: 320px;
+  overflow: auto;
+  border: 1px solid var(--ui-line);
+  border-radius: 6px;
+  padding: 12px;
+  background: var(--ui-panel);
+  font-size: 0.75rem;
+  white-space: pre;
+  overflow-wrap: normal;
+}
+
+@media (max-width: 700px) {
+  .my-page-research-facts {
+    grid-template-columns: 1fr;
+  }
+}
