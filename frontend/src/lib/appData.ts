@@ -1,0 +1,122 @@
+import type { PraiseRecord } from '../types/praise'
+import type { Task } from '../types/task'
+import { onDataChanged } from './dataEvents'
+import { getParticipantId } from './participant'
+import { listPraiseRecords } from './praiseRepository'
+import { initializeAppData } from './startup'
+import { listTasks } from './taskRepository'
+
+// 画面に渡すデータのストア。データの原本は IndexedDB で、ここは読み出した結果を持つだけ。
+// リポジトリが変更を通知（lib/dataEvents.ts）するたびに IndexedDB から読み直し、
+// 購読している画面（hooks/useAppData.ts）を更新する。
+
+export type AppDataStatus = 'loading' | 'ready' | 'error'
+
+export type AppDataSnapshot = {
+  status: AppDataStatus
+  /** 論理削除されていないタスク（親・子とも） */
+  tasks: Task[]
+  praiseRecords: PraiseRecord[]
+  participantId: string | null
+  /** 読み込みに失敗したときの画面表示用メッセージ */
+  errorMessage: string | null
+}
+
+/** ストアが使う読み込み処理（テストで差し替えられるようにしている） */
+export type AppDataSource = {
+  initialize: () => Promise<void>
+  loadTasks: () => Promise<Task[]>
+  loadPraiseRecords: () => Promise<PraiseRecord[]>
+  loadParticipantId: () => Promise<string | null>
+  subscribeChanges: (listener: () => void) => () => void
+}
+
+const defaultSource: AppDataSource = {
+  initialize: initializeAppData,
+  loadTasks: listTasks,
+  loadPraiseRecords: listPraiseRecords,
+  loadParticipantId: getParticipantId,
+  subscribeChanges: onDataChanged,
+}
+
+const INITIAL_SNAPSHOT: AppDataSnapshot = {
+  status: 'loading',
+  tasks: [],
+  praiseRecords: [],
+  participantId: null,
+  errorMessage: null,
+}
+
+export function createAppDataStore(source: AppDataSource = defaultSource) {
+  let snapshot = INITIAL_SNAPSHOT
+  const listeners = new Set<() => void>()
+  let unsubscribeChanges: (() => void) | null = null
+  let initialization: Promise<void> | null = null
+  // 後から始まった読み込みの結果を、先に始まった古い読み込みで上書きしないための番号
+  let latestLoad = 0
+
+  function setSnapshot(next: AppDataSnapshot) {
+    snapshot = next
+    for (const listener of [...listeners]) listener()
+  }
+
+  async function reload(): Promise<void> {
+    const loadId = ++latestLoad
+    try {
+      initialization ??= source.initialize()
+      await initialization
+      const [tasks, praiseRecords, participantId] = await Promise.all([
+        source.loadTasks(),
+        source.loadPraiseRecords(),
+        source.loadParticipantId(),
+      ])
+      if (loadId !== latestLoad) return
+      setSnapshot({
+        status: 'ready',
+        tasks,
+        praiseRecords,
+        participantId,
+        errorMessage: null,
+      })
+    } catch (error) {
+      console.error('データの読み込みに失敗しました', error)
+      initialization = null // 次の読み込みで初期化からやり直す
+      if (loadId !== latestLoad) return
+      setSnapshot({
+        ...snapshot,
+        status: 'error',
+        errorMessage:
+          'データを読み込めませんでした。ブラウザの保存データが使えない設定（プライベートモードなど）になっていないか確認し、ページを再読み込みしてください。',
+      })
+    }
+  }
+
+  /** useSyncExternalStore に渡す。最初の購読者が来たら読み込みと変更の受け取りを始める */
+  function subscribe(listener: () => void): () => void {
+    listeners.add(listener)
+    if (listeners.size === 1) {
+      unsubscribeChanges = source.subscribeChanges(() => {
+        void reload()
+      })
+      void reload()
+    }
+    return () => {
+      listeners.delete(listener)
+      if (listeners.size === 0) {
+        unsubscribeChanges?.()
+        unsubscribeChanges = null
+      }
+    }
+  }
+
+  function getSnapshot(): AppDataSnapshot {
+    return snapshot
+  }
+
+  return { subscribe, getSnapshot, reload }
+}
+
+export type AppDataStore = ReturnType<typeof createAppDataStore>
+
+/** アプリ全体で 1 つのストア */
+export const appDataStore = createAppDataStore()
