@@ -1,23 +1,20 @@
 import { useState } from 'react'
+import { useAppData } from '../hooks/useAppData'
+import { toLocalDate } from '../lib/dateUtils'
+import { isScheduledOn, tasksOnDate } from '../lib/taskSelectors'
 import './CalendarPage.css'
 
-const WEEKDAYS = ['月', '火', '水', '木', '金', '土', '日']
+// カレンダー画面。保存されているタスクのうち、予定期間がその日を含むか、
+// 締切がその日のタスクを表示する（lib/taskSelectors.ts の tasksOnDate()）。
 
-// 表示月にかかわらず、同じ日に表示する仮の予定
-const SAMPLE_PLANS: Partial<Record<number, string[]>> = {
-  3: ['英単語を10個覚える'],
-  8: ['机の上を片付ける'],
-  12: ['レポートの構成を考える', 'メールを1通返す'],
-  18: ['英単語を10個覚える'],
-  21: ['1週間の取り組みを振り返る'],
-  26: ['レポートを1段落書く'],
-}
+const WEEKDAYS = ['月', '火', '水', '木', '金', '土', '日']
 
 function formatDay(date: Date) {
   return `${date.getMonth() + 1}月${date.getDate()}日（${'日月火水木金土'[date.getDay()]}）`
 }
 
 export default function CalendarPage() {
+  const { status, tasks, errorMessage } = useAppData()
   const [today] = useState(() => new Date())
   const [displayMonth, setDisplayMonth] = useState(
     () => new Date(today.getFullYear(), today.getMonth(), 1),
@@ -31,8 +28,9 @@ export default function CalendarPage() {
   const daysInMonth = new Date(year, month + 1, 0).getDate()
   const selectedDate =
     selectedDay === null ? null : new Date(year, month, selectedDay)
-  const selectedPlans =
-    selectedDay === null ? [] : (SAMPLE_PLANS[selectedDay] ?? [])
+  const selectedKey = selectedDate === null ? null : toLocalDate(selectedDate)
+  const selectedTasks =
+    selectedKey === null ? [] : tasksOnDate(tasks, selectedKey)
 
   function changeMonth(offset: number) {
     setDisplayMonth(
@@ -46,8 +44,13 @@ export default function CalendarPage() {
     <main className="page calendar-page">
       <h1>カレンダー</h1>
       <p className="ui-note">
-        モック画面です。表示している予定はダミーデータで、どの月も同じ日に同じサンプルを表示します。
+        予定日（期間を含む）または締切が設定されたタスクを表示します。日付を選ぶと、その日のタスクを確認できます。
       </p>
+      {status === 'error' && (
+        <p className="calendar-error" role="alert">
+          {errorMessage}
+        </p>
+      )}
       <div className="calendar-toolbar">
         <button
           type="button"
@@ -79,7 +82,7 @@ export default function CalendarPage() {
         {Array.from({ length: daysInMonth }, (_, index) => {
           const day = index + 1
           const date = new Date(year, month, day)
-          const plans = SAMPLE_PLANS[day] ?? []
+          const count = tasksOnDate(tasks, toLocalDate(date)).length
           const isToday = date.toDateString() === today.toDateString()
 
           return (
@@ -87,13 +90,13 @@ export default function CalendarPage() {
               key={day}
               type="button"
               className="ui-button calendar-day"
-              aria-label={`${formatDay(date)} ${plans.length > 0 ? `予定${plans.length}件` : '予定なし'}`}
+              aria-label={`${formatDay(date)} ${count > 0 ? `タスク${count}件` : 'タスクなし'}`}
               aria-pressed={selectedDay === day}
               aria-current={isToday ? 'date' : undefined}
               onClick={() => setSelectedDay(day)}
             >
               <span>{day}</span>
-              {plans.length > 0 && (
+              {count > 0 && (
                 <span className="calendar-dot" aria-hidden="true" />
               )}
             </button>
@@ -107,19 +110,33 @@ export default function CalendarPage() {
       >
         <h2 id="calendar-selected-heading" className="calendar-details-heading">
           {selectedDate
-            ? `${formatDay(selectedDate)}の予定（サンプル）`
-            : '選択日の予定'}
+            ? `${formatDay(selectedDate)}のタスク`
+            : '選択日のタスク'}
         </h2>
-        {selectedDate === null ? (
+        {selectedDate === null || selectedKey === null ? (
           <p className="calendar-message">
-            日付を選ぶと、その日のサンプルの予定を表示します。
+            日付を選ぶと、その日のタスクを表示します。
           </p>
-        ) : selectedPlans.length === 0 ? (
-          <p className="calendar-message">予定はありません。</p>
+        ) : status === 'loading' ? (
+          <p className="calendar-message">読み込み中…</p>
+        ) : selectedTasks.length === 0 ? (
+          <p className="calendar-message">タスクはありません。</p>
         ) : (
           <ul className="calendar-plans">
-            {selectedPlans.map((title) => (
-              <li key={title}>{title}</li>
+            {selectedTasks.map((task) => (
+              <li
+                key={task.id}
+                className={
+                  task.completedAt !== null
+                    ? 'calendar-plan-completed'
+                    : undefined
+                }
+              >
+                {task.title}
+                {!isScheduledOn(task, selectedKey) && (
+                  <span className="ui-pill calendar-deadline-pill">締切</span>
+                )}
+              </li>
             ))}
           </ul>
         )}

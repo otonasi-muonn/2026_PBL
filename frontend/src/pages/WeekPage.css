@@ -52,6 +52,27 @@
   font-size: 0.875rem;
 }
 
+/* 完了したタスクのカード */
+.week-card-completed {
+  color: var(--ui-muted);
+  text-decoration: line-through;
+}
+
+/* 予定ではなく締切でその日に出ているタスクの印 */
+.week-deadline-pill {
+  display: inline-block;
+  margin-left: 6px;
+  padding: 0 8px;
+  font-size: 0.75rem;
+  text-decoration: none;
+}
+
+.week-error {
+  color: #b42318;
+  font-size: 0.875rem;
+  font-weight: 700;
+}
+
 @media (max-width: 700px) {
   .week-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
