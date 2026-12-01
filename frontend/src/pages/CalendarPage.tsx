@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { useAppData } from '../hooks/useAppData'
-import { toLocalDate } from '../lib/dateUtils'
+import { useToday } from '../hooks/useToday'
+import { localDateToDate, toLocalDate } from '../lib/dateUtils'
 import { isScheduledOn, tasksOnDate } from '../lib/taskSelectors'
 import './CalendarPage.css'
 
@@ -15,11 +16,15 @@ function formatDay(date: Date) {
 
 export default function CalendarPage() {
   const { status, tasks, errorMessage } = useAppData()
-  const [today] = useState(() => new Date())
-  const [displayMonth, setDisplayMonth] = useState(
-    () => new Date(today.getFullYear(), today.getMonth(), 1),
+  // 「今日」の印は日付が変わると移る。表示中の月・選んだ日は利用者の操作のまま変えない
+  const today = useToday()
+  const [displayMonth, setDisplayMonth] = useState(() => {
+    const date = localDateToDate(today)
+    return new Date(date.getFullYear(), date.getMonth(), 1)
+  })
+  const [selectedDay, setSelectedDay] = useState<number | null>(() =>
+    localDateToDate(today).getDate(),
   )
-  const [selectedDay, setSelectedDay] = useState<number | null>(today.getDate())
   const year = displayMonth.getFullYear()
   const month = displayMonth.getMonth()
   // 1日の前に入れる空きマスの数（月曜始まり。getDay() は日曜=0）
@@ -82,8 +87,9 @@ export default function CalendarPage() {
         {Array.from({ length: daysInMonth }, (_, index) => {
           const day = index + 1
           const date = new Date(year, month, day)
-          const count = tasksOnDate(tasks, toLocalDate(date)).length
-          const isToday = date.toDateString() === today.toDateString()
+          const dateKey = toLocalDate(date)
+          const count = tasksOnDate(tasks, dateKey).length
+          const isToday = dateKey === today
 
           return (
             <button

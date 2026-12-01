@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import PraiseModal from '../components/PraiseModal'
 import SplitCandidateEditor from '../components/SplitCandidateEditor'
 import { useAppData } from '../hooks/useAppData'
+import { useToday } from '../hooks/useToday'
 import { requestTaskSplit } from '../lib/api'
 import { toUserMessage } from '../lib/dataErrors'
 import { isLocalDate, todayLocalDate } from '../lib/dateUtils'
@@ -20,6 +21,8 @@ import {
 import {
   addChildTasks,
   completeTask,
+  getTask,
+  listTasks,
   reopenTask,
   softDeleteTask,
   TASK_TITLE_MAX_LENGTH,
@@ -84,8 +87,8 @@ type TaskRowProps = {
   onEditSave: () => void
   onEditCancel: () => void
   onDelete: (task: Task) => void
-  /** 行の中の操作（日付・小タスク・分割）の失敗を画面に表示する */
-  onError: (message: string) => void
+  /** 行の中の操作（日付・小タスク・分割）の失敗を画面に表示する（null で表示を消す） */
+  onError: (message: string | null) => void
 }
 
 function TaskRow({
@@ -110,6 +113,8 @@ function TaskRow({
   // 「手動で追加」の入力欄も行の中で完結させる
   const [isAddingSubtask, setIsAddingSubtask] = useState(false)
   const [newSubtaskTitle, setNewSubtaskTitle] = useState('')
+  // 小タスクの追加を保存している間は「追加」を押せなくする（連打による二重登録を防ぐ）
+  const [savingSubtask, setSavingSubtask] = useState(false)
   const [split, setSplit] = useState<RowSplitState>({ status: 'idle' })
   const [savingSplit, setSavingSplit] = useState(false)
 
@@ -122,6 +127,7 @@ function TaskRow({
   >({})
 
   const runAndReport = async (action: () => Promise<unknown>) => {
+    onError(null)
     try {
       await action()
     } catch (error) {
@@ -170,14 +176,16 @@ function TaskRow({
     />
   )
 
-  const submitSubtaskAdd = () => {
+  const submitSubtaskAdd = async () => {
     const title = newSubtaskTitle.trim()
-    if (title === '') return
-    void runAndReport(async () => {
+    if (title === '' || savingSubtask) return
+    setSavingSubtask(true)
+    await runAndReport(async () => {
       await addChildTasks(task.id, [{ title, origin: 'manual' }])
       setNewSubtaskTitle('')
       setIsAddingSubtask(false)
     })
+    setSavingSubtask(false)
   }
 
   const startSubtaskEdit = (subtask: Task) => {
@@ -191,7 +199,8 @@ function TaskRow({
     const id = editingSubtaskId
     void runAndReport(async () => {
       await updateTask(id, { title })
-      setEditingSubtaskId(null)
+      // 保存中に別の小タスクの編集を始めていたら、そちらの編集は閉じない
+      setEditingSubtaskId((current) => (current === id ? null : current))
     })
   }
 
@@ -230,6 +239,7 @@ function TaskRow({
 
   const confirmSplit = async (drafts: CandidateDraft[]) => {
     setSavingSplit(true)
+    onError(null)
     try {
       await addChildTasks(task.id, draftsToTaskInputs(drafts))
       setSplit({ status: 'idle' })
@@ -384,7 +394,7 @@ function TaskRow({
               className="today-edit-form today-add-form"
               onSubmit={(e) => {
                 e.preventDefault()
-                submitSubtaskAdd()
+                void submitSubtaskAdd()
               }}
             >
               <input
@@ -400,7 +410,7 @@ function TaskRow({
                 <button
                   type="submit"
                   className="ui-button today-small-button"
-                  disabled={newSubtaskTitle.trim() === ''}
+                  disabled={savingSubtask || newSubtaskTitle.trim() === ''}
                 >
                   追加
                 </button>
@@ -525,11 +535,16 @@ function TaskRow({
 
 export default function TodayPage() {
   const { status, tasks, praiseRecords, errorMessage } = useAppData()
-  const todayKey = todayLocalDate()
-  const [praise, setPraise] = useState<PraiseRecord | null>(null)
+  const todayKey = useToday()
+  // 表示を待っている褒め言葉。先頭を表示し、閉じたら次を表示する
+  // （応答が遅れて届いても、表示中・評価中の褒め言葉を入れ替えないため）
+  const [praiseQueue, setPraiseQueue] = useState<PraiseRecord[]>([])
   const [editingId, setEditingId] = useState<string | null>(null)
   const [editingTitle, setEditingTitle] = useState('')
   const [actionError, setActionError] = useState<string | null>(null)
+  // 完了・再開の保存を 1 件ずつ順番に行うための待ち行列（続けて操作したときに、
+  // 保存前の古い件数で節目を判定しないため）
+  const toggleQueue = useRef<Promise<void>>(Promise.resolve())
 
   const rows = selectTodayRows(tasks, todayKey)
   // 完了したタスクは下に下げる（同じ状態どうしの並びは元の順序を保つ）
@@ -543,35 +558,64 @@ export default function TodayPage() {
   const progress =
     rows.length === 0 ? 0 : Math.round((completedCount / rows.length) * 100)
   // 評価を選んだら、保存後の内容（ストアの最新）を表示に使う
+  const praise = praiseQueue[0] ?? null
   const shownPraise = praise
     ? (praiseRecords.find((record) => record.id === praise.id) ?? praise)
     : null
 
-  const handleToggle = async (task: Task) => {
-    setActionError(null)
+  /** 完了・再開を保存する。褒め言葉を出す節目を越えたときは true を返す */
+  const saveToggle = async (task: Task): Promise<boolean> => {
+    // 画面の表示が保存より遅れていても（続けて押したときなど）、保存されている最新の状態で切り替える
+    const latest = await getTask(task.id)
+    if (latest === undefined || latest.deletedAt !== null) return false
+    if (latest.completedAt !== null) {
+      await reopenTask(task.id)
+      return false
+    }
+    // 完了は API を待たずに先に保存する（褒め言葉の生成に失敗しても完了は失われない）
+    const result = await completeTask(task.id)
+    if (!result.changed || !result.isFirstCompletion) return false
+    // 節目は、保存した後の最新のデータで今日の進捗を数え直して判定する
+    const todayRows = selectTodayRows(await listTasks(), todayLocalDate())
+    if (!todayRows.some((row) => row.task.id === task.id)) return false
+    const completedNow = todayRows.filter(
+      (row) => row.task.completedAt !== null,
+    ).length
+    return isPraiseMilestone(completedNow - 1, completedNow, todayRows.length)
+  }
+
+  /** 褒め言葉を生成（API が使えなければ固定リスト）して保存し、表示の待ち行列に加える */
+  const showPraise = async (task: Task) => {
     try {
-      if (task.completedAt !== null) {
-        await reopenTask(task.id)
-        return
-      }
-      // 完了は API を待たずに先に保存する（褒め言葉の生成に失敗しても完了は失われない）
-      const result = await completeTask(task.id)
-      if (!result.changed || !result.isFirstCompletion) return
-      if (!isPraiseMilestone(completedCount, completedCount + 1, rows.length)) {
-        return
-      }
       const parentTitle =
         task.parentId === null
           ? null
-          : (tasks.find((t) => t.id === task.parentId)?.title ?? null)
+          : ((await getTask(task.parentId))?.title ?? null)
       const record = await generatePraiseForCompletedTask({
         taskId: task.id,
         parentTitle,
       })
-      if (record) setPraise(record)
+      if (record) setPraiseQueue((queue) => [...queue, record])
     } catch (error) {
       setActionError(toUserMessage(error))
     }
+  }
+
+  const handleToggle = (task: Task) => {
+    setActionError(null)
+    const saved = toggleQueue.current.then(() => saveToggle(task))
+    // 失敗しても、後に続く完了・再開の保存は止めない
+    toggleQueue.current = saved.then(
+      () => undefined,
+      () => undefined,
+    )
+    // 褒め言葉の生成（API の応答待ち）は待ち行列の外で行い、次の完了の保存を待たせない
+    saved.then(
+      (isMilestone) => {
+        if (isMilestone) void showPraise(task)
+      },
+      (error: unknown) => setActionError(toUserMessage(error)),
+    )
   }
 
   // 編集の流れは TaskAddPage と同じ: 編集 → 入力欄＋決定/キャンセル
@@ -588,9 +632,12 @@ export default function TodayPage() {
   const saveEdit = async () => {
     const trimmedTitle = editingTitle.trim()
     if (!trimmedTitle || editingId === null) return
+    const id = editingId
+    setActionError(null)
     try {
-      await updateTask(editingId, { title: trimmedTitle })
-      cancelEdit()
+      await updateTask(id, { title: trimmedTitle })
+      // 保存中に別のタスクの編集を始めていたら、そちらの編集は閉じない
+      setEditingId((current) => (current === id ? null : current))
     } catch (error) {
       setActionError(toUserMessage(error))
     }
@@ -601,7 +648,7 @@ export default function TodayPage() {
     try {
       // 親を削除すると、子も一緒に削除される（論理削除）
       await softDeleteTask(task.id)
-      if (editingId === task.id) cancelEdit()
+      setEditingId((current) => (current === task.id ? null : current))
     } catch (error) {
       setActionError(toUserMessage(error))
     }
@@ -609,6 +656,7 @@ export default function TodayPage() {
 
   const ratePraise = async (rating: PraiseRating) => {
     if (!shownPraise) return
+    setActionError(null)
     try {
       await ratePraiseRecord(shownPraise.id, rating)
     } catch (error) {
@@ -663,7 +711,7 @@ export default function TodayPage() {
               row={row}
               isEditing={editingId === row.task.id}
               editingTitle={editingId === row.task.id ? editingTitle : ''}
-              onToggle={(task) => void handleToggle(task)}
+              onToggle={handleToggle}
               onEditStart={startEdit}
               onEditChange={setEditingTitle}
               onEditSave={() => void saveEdit()}
@@ -675,7 +723,10 @@ export default function TodayPage() {
         </ul>
       )}
 
-      <PraiseModal open={shownPraise !== null} onClose={() => setPraise(null)}>
+      <PraiseModal
+        open={shownPraise !== null}
+        onClose={() => setPraiseQueue((queue) => queue.slice(1))}
+      >
         <p>{shownPraise?.message}</p>
         <p id="today-praise-rating-prompt" className="today-praise-prompt">
           この褒め言葉はどうでしたか？

@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react'
 import { useAppData } from '../hooks/useAppData'
+import { useToday } from '../hooks/useToday'
 import { toUserMessage } from '../lib/dataErrors'
-import { diffInDays, isoToLocalDate, todayLocalDate } from '../lib/dateUtils'
+import { diffInDays, isoToLocalDate } from '../lib/dateUtils'
 import { downloadTextFile } from '../lib/download'
 import { ratePraiseRecord } from '../lib/praiseRepository'
 import {
@@ -68,7 +69,7 @@ export default function MyPage() {
     }
   }, [])
 
-  const today = todayLocalDate()
+  const today = useToday()
   const recentPraise = [...praiseRecords]
     .sort((a, b) => (a.createdAt < b.createdAt ? 1 : -1))
     .slice(0, RECENT_PRAISE_LIMIT)
@@ -78,6 +79,7 @@ export default function MyPage() {
     .slice(0, HISTORY_LIMIT)
 
   const rate = async (id: string, rating: PraiseRating) => {
+    setActionError(null)
     try {
       await ratePraiseRecord(id, rating)
     } catch (error) {
@@ -113,6 +115,8 @@ export default function MyPage() {
 
   const purgeDeleted = async () => {
     setConfirmingPurge(false)
+    setActionError(null)
+    setPurgeMessage(null)
     try {
       const result = await purgeAllDeletedDataNow()
       setPurgeMessage(

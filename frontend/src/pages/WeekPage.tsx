@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react'
 import { useAppData } from '../hooks/useAppData'
+import { useToday } from '../hooks/useToday'
 import { toUserMessage } from '../lib/dataErrors'
-import { addDays, formatMonthDay, todayLocalDate } from '../lib/dateUtils'
+import { addDays, formatMonthDay } from '../lib/dateUtils'
 import {
   createTask,
   softDeleteTask,
@@ -24,7 +25,7 @@ function isSameCard(target: CardTarget | null, date: LocalDate, id: string) {
 
 export default function WeekPage() {
   const { status, tasks, errorMessage } = useAppData()
-  const [today] = useState(() => todayLocalDate())
+  const today = useToday()
   // 表示範囲は「昨日・今日・未来5日間」の7日間（週の区切りは使わない）
   const days = Array.from({ length: 7 }, (_, index) =>
     addDays(today, index - 1),
@@ -36,6 +37,22 @@ export default function WeekPage() {
   const [editing, setEditing] = useState<CardTarget | null>(null)
   const [editTitle, setEditTitle] = useState('')
   const [actionError, setActionError] = useState<string | null>(null)
+  const [saving, setSaving] = useState(false)
+
+  // 保存は 1 つずつ行い、保存中は追加・編集・削除のボタンを押せなくする
+  // （連打による二重登録や、前の保存の完了で後から始めた編集が閉じるのを防ぐ）
+  const runSave = async (action: () => Promise<void>) => {
+    if (saving) return
+    setSaving(true)
+    setActionError(null)
+    try {
+      await action()
+    } catch (error) {
+      setActionError(toUserMessage(error))
+    } finally {
+      setSaving(false)
+    }
+  }
 
   // Esc やカードの外のクリックで、編集・削除ボタンを閉じて元に戻す
   useEffect(() => {
@@ -65,29 +82,26 @@ export default function WeekPage() {
     setMenuTarget(null)
   }
 
-  const saveEdit = async () => {
+  const saveEdit = () => {
     if (!editing) return
+    const { taskId } = editing
     const title = editTitle.trim()
     if (!title) return
-    try {
-      await updateTask(editing.taskId, { title })
+    void runSave(async () => {
+      await updateTask(taskId, { title })
       setEditing(null)
       setEditTitle('')
-    } catch (error) {
-      setActionError(toUserMessage(error))
-    }
+    })
   }
 
-  const deleteTask = async () => {
+  const deleteTask = () => {
     if (!menuTarget) return
     const { taskId } = menuTarget
     setMenuTarget(null)
-    try {
-      // 親を削除すると、子も一緒に削除される（論理削除）
+    // 親を削除すると、子も一緒に削除される（論理削除）
+    void runSave(async () => {
       await softDeleteTask(taskId)
-    } catch (error) {
-      setActionError(toUserMessage(error))
-    }
+    })
   }
 
   const openAddForm = (date: LocalDate) => {
@@ -101,19 +115,17 @@ export default function WeekPage() {
   }
 
   // その日を予定日とするタスクとして登録する（他の画面にも表示される）
-  const addTask = async (date: LocalDate) => {
+  const addTask = (date: LocalDate) => {
     const title = newTitle.trim()
     if (!title) return
-    try {
+    void runSave(async () => {
       await createTask({
         title,
         scheduledStartDate: date,
         scheduledEndDate: date,
       })
       closeAddForm()
-    } catch (error) {
-      setActionError(toUserMessage(error))
-    }
+    })
   }
 
   return (
@@ -195,6 +207,7 @@ export default function WeekPage() {
                               <button
                                 type="button"
                                 className="ui-button ui-button-strong"
+                                disabled={saving}
                                 onClick={startEdit}
                               >
                                 編集
@@ -202,7 +215,8 @@ export default function WeekPage() {
                               <button
                                 type="button"
                                 className="ui-button"
-                                onClick={() => void deleteTask()}
+                                disabled={saving}
+                                onClick={deleteTask}
                               >
                                 削除
                               </button>
@@ -213,7 +227,7 @@ export default function WeekPage() {
                             className="week-add-form week-edit-form"
                             onSubmit={(e) => {
                               e.preventDefault()
-                              void saveEdit()
+                              saveEdit()
                             }}
                           >
                             <input
@@ -229,7 +243,7 @@ export default function WeekPage() {
                               <button
                                 type="submit"
                                 className="ui-button ui-button-strong"
-                                disabled={!editTitle.trim()}
+                                disabled={saving || !editTitle.trim()}
                               >
                                 決定
                               </button>
@@ -268,7 +282,7 @@ export default function WeekPage() {
                   className="week-add-form"
                   onSubmit={(e) => {
                     e.preventDefault()
-                    void addTask(date)
+                    addTask(date)
                   }}
                 >
                   <input
@@ -285,7 +299,7 @@ export default function WeekPage() {
                     <button
                       type="submit"
                       className="ui-button ui-button-strong"
-                      disabled={!newTitle.trim()}
+                      disabled={saving || !newTitle.trim()}
                     >
                       追加
                     </button>

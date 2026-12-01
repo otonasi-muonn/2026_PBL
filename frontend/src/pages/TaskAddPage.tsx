@@ -17,6 +17,7 @@ import {
   TASK_TITLE_MAX_LENGTH,
   updateTask,
 } from '../lib/taskRepository'
+import type { TaskUpdate } from '../lib/taskRepository'
 import { childrenOf, topLevelTasks } from '../lib/taskSelectors'
 import type { Task } from '../types/task'
 import './TaskAddPage.css'
@@ -33,13 +34,46 @@ type SplitState =
       failureMessage: string | null
     }
 
-/** 編集中の行の下書き（日付は入力欄の値。'' は未設定） */
-type EditDraft = {
-  id: string
+/** 編集できる項目（日付は入力欄の値。'' は未設定） */
+type EditFields = {
   title: string
   start: string
   end: string
   deadline: string
+}
+
+/** 編集中の行の下書き。original は編集を始めたときの値 */
+type EditDraft = EditFields & {
+  id: string
+  original: EditFields
+}
+
+function editFieldsOf(task: Task): EditFields {
+  return {
+    title: task.title,
+    start: task.scheduledStartDate ?? '',
+    end: task.scheduledEndDate ?? '',
+    deadline: task.deadlineDate ?? '',
+  }
+}
+
+/**
+ * 下書きのうち、利用者が変えた項目だけを更新内容にする
+ * （編集中に別のタブで変わった項目を、編集を始めたときの古い値で上書きしないため）
+ */
+function changedFields(draft: EditDraft): TaskUpdate {
+  const { original } = draft
+  const update: TaskUpdate = {}
+  if (draft.title !== original.title) update.title = draft.title
+  // 予定の開始日と終了日は組で検証するため、どちらかを変えたら両方を送る
+  if (draft.start !== original.start || draft.end !== original.end) {
+    update.scheduledStartDate = draft.start || null
+    update.scheduledEndDate = draft.end || null
+  }
+  if (draft.deadline !== original.deadline) {
+    update.deadlineDate = draft.deadline || null
+  }
+  return update
 }
 
 function scheduleLabel(task: Task): string | null {
@@ -131,25 +165,19 @@ export default function TaskAddPage() {
 
   function startEdit(task: Task) {
     setListError(null)
-    setEditing({
-      id: task.id,
-      title: task.title,
-      start: task.scheduledStartDate ?? '',
-      end: task.scheduledEndDate ?? '',
-      deadline: task.deadlineDate ?? '',
-    })
+    const fields = editFieldsOf(task)
+    setEditing({ ...fields, id: task.id, original: fields })
   }
 
   async function saveEdit() {
     if (!editing || !editing.title.trim()) return
+    const draft = editing
+    setListError(null)
     try {
-      await updateTask(editing.id, {
-        title: editing.title,
-        scheduledStartDate: editing.start || null,
-        scheduledEndDate: editing.end || null,
-        deadlineDate: editing.deadline || null,
-      })
-      setEditing(null)
+      const update = changedFields(draft)
+      if (Object.keys(update).length > 0) await updateTask(draft.id, update)
+      // 保存中に別のタスクの編集を始めていたら、そちらの編集は閉じない
+      setEditing((current) => (current?.id === draft.id ? null : current))
     } catch (error) {
       setListError(toUserMessage(error))
     }
@@ -160,13 +188,14 @@ export default function TaskAddPage() {
     try {
       // 親を削除すると、子も一緒に削除される（論理削除）
       await softDeleteTask(task.id)
-      if (editing) {
-        const editingTask = tasks.find((t) => t.id === editing.id)
-        // 編集中のタスク自身、またはその親を削除したら編集をやめる
-        if (editing.id === task.id || editingTask?.parentId === task.id) {
-          setEditing(null)
-        }
-      }
+      // 編集中のタスク自身、またはその親を削除したら編集をやめる
+      setEditing((current) => {
+        if (current === null) return null
+        const editingTask = tasks.find((t) => t.id === current.id)
+        return current.id === task.id || editingTask?.parentId === task.id
+          ? null
+          : current
+      })
     } catch (error) {
       setListError(toUserMessage(error))
     }
