@@ -1,117 +1,95 @@
 import { useEffect, useRef, useState } from 'react'
-import type { Task } from '../types'
 import PraiseModal from '../components/PraiseModal'
+import SplitCandidateEditor from '../components/SplitCandidateEditor'
+import { useAppData } from '../hooks/useAppData'
+import { requestTaskSplit } from '../lib/api'
+import { toUserMessage } from '../lib/dataErrors'
+import { isLocalDate, todayLocalDate } from '../lib/dateUtils'
+import { ratePraiseRecord } from '../lib/praiseRepository'
+import {
+  PRAISE_RATING_CAPTION,
+  PRAISE_RATING_OPTIONS,
+} from '../lib/praiseRatings'
+import { generatePraiseForCompletedTask } from '../lib/praiseService'
+import type { CandidateDraft } from '../lib/splitCandidates'
+import {
+  draftsFromSplit,
+  draftsToTaskInputs,
+  splitFailureMessage,
+} from '../lib/splitCandidates'
+import {
+  addChildTasks,
+  completeTask,
+  reopenTask,
+  softDeleteTask,
+  TASK_TITLE_MAX_LENGTH,
+  updateTask,
+} from '../lib/taskRepository'
+import type { TaskUpdate } from '../lib/taskRepository'
+import type { TodayRow } from '../lib/todayRules'
+import { isPraiseMilestone, selectTodayRows } from '../lib/todayRules'
+import type { PraiseRating, PraiseRecord } from '../types/praise'
+import type { LocalDate, Task } from '../types/task'
 import './TodayPage.css'
 
-// 今日の予定画面。写真のモック通りの行レイアウト（☑ ▼ タイトル ~ピル …）を、
-// PR #26 で入った共通部品（.ui-box / .ui-pill）と配色（--ui-*）で実装する。
-// タスクはダミーデータ（実データ接続はチーム確認待ち）。完了状態は
-// localStorage に保存し、節目（20%ごと・5件ごと）で褒めモーダルを出す。
+// 今日のタスク画面。写真のモック通りの行レイアウト（☑ ▼ タイトル …）を、
+// 共通部品（.ui-box / .ui-pill）と配色（--ui-*）で実装する。
+// データは IndexedDB（lib/ のリポジトリ）に保存し、他の画面と共有する。
+// どのタスクを今日の行に並べるかは lib/todayRules.ts の selectTodayRows() で決める。
 
-const PARENT_TITLE = '卒業研究の中間発表スライドを作る'
-// AI分割（デモ）のサンプル小タスク。TaskAddPage と同じ内容・同じ並び。
-const DEMO_SUBTASKS = [
-  '取りかかる準備をする',
-  '15分だけ進めてみる',
-  '進んだところを確かめる',
-]
-const STORAGE_KEY = 'pbl.todayTasks.v1'
-const PRAISE_TIMEOUT_MS = 15000
-const FALLBACK_PRAISE = [
-  '一歩ずつ着実に進んでいますね。その調子です！',
-  'よく頑張りました！今日の積み重ねが確実に力になっています。',
-  'タスクを完了できましたね。小さな達成の積み重ねが大事です。',
-  'お疲れさまです。ここまで進められたのは立派な成果です。',
-]
-
-function toDateKey(date: Date): string {
-  const month = String(date.getMonth() + 1).padStart(2, '0')
-  const day = String(date.getDate()).padStart(2, '0')
-  return `${date.getFullYear()}-${month}-${day}`
-}
-
-function createInitialTasks(todayKey: string): Task[] {
-  const titles: { title: string; estimatedMinutes: number }[] = [
-    { title: '発表の構成を箇条書きで書き出す', estimatedMinutes: 30 },
-    { title: '研究背景のスライドを3枚作る', estimatedMinutes: 60 },
-    { title: '本論のスライドを作る', estimatedMinutes: 90 },
-    { title: '図表を用意してスライドに貼る', estimatedMinutes: 45 },
-    { title: '質疑応答の想定質問を3つ用意する', estimatedMinutes: 30 },
-    { title: '通しで練習して時間を測る', estimatedMinutes: 30 },
-  ]
-  return titles.map((item, index) => ({
-    id: String(index + 1),
-    title: item.title,
-    deadline: todayKey,
-    estimatedMinutes: item.estimatedMinutes,
-    completed: false,
-  }))
-}
-
-// TodayPage の中だけで使う形: AI分割した小タスクを ▼ の詳細にぶら下げる
-type TodayTask = Task & { subtasks?: Task[] }
-
-type StoredTasks = { date: string; tasks: TodayTask[] }
-
-function loadInitialTasks(todayKey: string): TodayTask[] {
-  try {
-    const raw = localStorage.getItem(STORAGE_KEY)
-    if (raw) {
-      const stored = JSON.parse(raw) as StoredTasks
-      if (stored.date === todayKey && Array.isArray(stored.tasks)) {
-        return stored.tasks
-      }
+type RowSplitState =
+  | { status: 'idle' }
+  | { status: 'loading' }
+  | {
+      status: 'editing'
+      drafts: CandidateDraft[]
+      failureMessage: string | null
     }
-  } catch {
-    // 保存データが壊れている場合は初期データで続行する
+
+type DateField = 'start' | 'end' | 'deadline'
+
+/** 予定の開始日・終了日を 1 つ変えたときの更新内容（開始日と終了日の前後が逆にならないようにそろえる） */
+function scheduleUpdate(
+  task: Task,
+  field: 'start' | 'end',
+  date: LocalDate | null,
+): TaskUpdate {
+  const start = task.scheduledStartDate
+  const end = task.scheduledEndDate
+  if (field === 'start') {
+    // 予定日を消したら予定なし。終了日より後にしたら単一日の予定にする
+    if (date === null)
+      return { scheduledStartDate: null, scheduledEndDate: null }
+    return {
+      scheduledStartDate: date,
+      scheduledEndDate: end === null || end < date ? date : end,
+    }
   }
-  return createInitialTasks(todayKey)
-}
-
-async function fetchPraise(taskTitle: string): Promise<string> {
-  try {
-    const response = await fetch('/api/praise', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        taskTitle,
-        parentTitle: PARENT_TITLE,
-        tone: 'gentle',
-      }),
-      signal: AbortSignal.timeout(PRAISE_TIMEOUT_MS),
-    })
-    if (!response.ok) throw new Error(`status ${response.status}`)
-    const data = (await response.json()) as { message?: unknown }
-    if (typeof data.message === 'string' && data.message !== '') {
-      return data.message
-    }
-    throw new Error('empty message')
-  } catch {
-    const index = Math.floor(Math.random() * FALLBACK_PRAISE.length)
-    return FALLBACK_PRAISE[index]
+  // 終了日を消したら開始日だけの単一日の予定にする
+  if (date === null)
+    return { scheduledStartDate: start, scheduledEndDate: start }
+  return {
+    scheduledStartDate: start === null || start > date ? date : start,
+    scheduledEndDate: date,
   }
 }
 
 type TaskRowProps = {
-  task: TodayTask
+  row: TodayRow
   isEditing: boolean
   editingTitle: string
-  onToggle: (id: string) => void
-  onEditStart: (id: string) => void
+  onToggle: (task: Task) => void
+  onEditStart: (task: Task) => void
   onEditChange: (title: string) => void
   onEditSave: () => void
   onEditCancel: () => void
-  onDelete: (id: string) => void
-  onDeadlineChange: (id: string, deadline: string) => void
-  onSplit: (id: string) => void
-  onSubtaskToggle: (parentId: string, subtaskId: string) => void
-  onSubtaskRename: (parentId: string, subtaskId: string, title: string) => void
-  onSubtaskDelete: (parentId: string, subtaskId: string) => void
-  onSubtaskAdd: (parentId: string, title: string) => void
+  onDelete: (task: Task) => void
+  /** 行の中の操作（日付・小タスク・分割）の失敗を画面に表示する */
+  onError: (message: string) => void
 }
 
 function TaskRow({
-  task,
+  row,
   isEditing,
   editingTitle,
   onToggle,
@@ -120,13 +98,11 @@ function TaskRow({
   onEditSave,
   onEditCancel,
   onDelete,
-  onDeadlineChange,
-  onSplit,
-  onSubtaskToggle,
-  onSubtaskRename,
-  onSubtaskDelete,
-  onSubtaskAdd,
+  onError,
 }: TaskRowProps) {
+  const { task, parent, children } = row
+  const isParentRow = task.parentId === null
+  const completed = task.completedAt !== null
   const [expanded, setExpanded] = useState(false)
   // 小タスクのインライン編集は行の中で完結させる
   const [editingSubtaskId, setEditingSubtaskId] = useState<string | null>(null)
@@ -134,43 +110,74 @@ function TaskRow({
   // 「手動で追加」の入力欄も行の中で完結させる
   const [isAddingSubtask, setIsAddingSubtask] = useState(false)
   const [newSubtaskTitle, setNewSubtaskTitle] = useState('')
+  const [split, setSplit] = useState<RowSplitState>({ status: 'idle' })
+  const [savingSplit, setSavingSplit] = useState(false)
+
+  // 日付は入力の途中では反映しない。日付の入力欄は、年の途中で打っただけでも
+  // 途中経過の値を返してくる（例: 2026 の「2」→ 0002-11-24）ため、そのまま
+  // 反映するとタスクが今日の一覧から消えてしまう。フォーカスが外れるか
+  // Enter を押した時点で、完全な日付（または空欄）になっている場合だけ反映する。
+  const [dateDrafts, setDateDrafts] = useState<
+    Partial<Record<DateField, string>>
+  >({})
+
+  const runAndReport = async (action: () => Promise<unknown>) => {
+    try {
+      await action()
+    } catch (error) {
+      onError(toUserMessage(error))
+    }
+  }
+
+  const commitDate = (field: DateField) => {
+    const draft = dateDrafts[field]
+    if (draft === undefined) return
+    setDateDrafts((current) => ({ ...current, [field]: undefined }))
+    if (draft !== '' && !isLocalDate(draft)) return
+    const date = draft === '' ? null : draft
+    if (field === 'deadline') {
+      if (date === task.deadlineDate) return
+      void runAndReport(() => updateTask(task.id, { deadlineDate: date }))
+      return
+    }
+    const update = scheduleUpdate(task, field, date)
+    if (
+      update.scheduledStartDate === task.scheduledStartDate &&
+      update.scheduledEndDate === task.scheduledEndDate
+    ) {
+      return
+    }
+    void runAndReport(() => updateTask(task.id, update))
+  }
+
+  const dateInput = (field: DateField, value: string | null, label: string) => (
+    <input
+      type="date"
+      className="ui-input today-deadline-input"
+      value={dateDrafts[field] ?? value ?? ''}
+      aria-label={`「${task.title}」の${label}`}
+      onChange={(event) =>
+        setDateDrafts((current) => ({
+          ...current,
+          [field]: event.target.value,
+        }))
+      }
+      onBlur={() => commitDate(field)}
+      onKeyDown={(event) => {
+        // Enter ではフォーカスを外し、onBlur で反映する（二重に保存しないため）
+        if (event.key === 'Enter') event.currentTarget.blur()
+      }}
+    />
+  )
 
   const submitSubtaskAdd = () => {
     const title = newSubtaskTitle.trim()
     if (title === '') return
-    onSubtaskAdd(task.id, title)
-    setNewSubtaskTitle('')
-    setIsAddingSubtask(false)
-  }
-
-  // 親タスクの一覧と同じく、完了した小タスクは下に下げる
-  const displaySubtasks = [...(task.subtasks ?? [])].sort(
-    (a, b) => Number(a.completed) - Number(b.completed),
-  )
-
-  // 分割で小タスクが増えたら、結果が見えるよう自動で詳細を開く
-  const subtaskCount = task.subtasks?.length ?? 0
-  const prevSubtaskCount = useRef(subtaskCount)
-  useEffect(() => {
-    if (subtaskCount > prevSubtaskCount.current) setExpanded(true)
-    prevSubtaskCount.current = subtaskCount
-  }, [subtaskCount])
-
-  // 締切は入力の途中では反映しない。日付の入力欄は、年の途中で打っただけでも
-  // 途中経過の値を返してくる（例: 2026 の「2」→ 0002-11-24）ため、そのまま
-  // 反映するとタスクが今日の一覧から消えてしまう。フォーカスが外れるか
-  // Enter を押した時点で、完全な日付になっている場合だけ反映する。
-  const [deadlineDraft, setDeadlineDraft] = useState<string | null>(null)
-
-  const commitDeadline = () => {
-    if (deadlineDraft === null) return
-    setDeadlineDraft(null)
-    if (
-      /^\d{4}-\d{2}-\d{2}$/.test(deadlineDraft) &&
-      deadlineDraft !== task.deadline
-    ) {
-      onDeadlineChange(task.id, deadlineDraft)
-    }
+    void runAndReport(async () => {
+      await addChildTasks(task.id, [{ title, origin: 'manual' }])
+      setNewSubtaskTitle('')
+      setIsAddingSubtask(false)
+    })
   }
 
   const startSubtaskEdit = (subtask: Task) => {
@@ -181,9 +188,70 @@ function TaskRow({
   const saveSubtaskEdit = () => {
     const title = editingSubtaskTitle.trim()
     if (editingSubtaskId === null || title === '') return
-    onSubtaskRename(task.id, editingSubtaskId, title)
-    setEditingSubtaskId(null)
+    const id = editingSubtaskId
+    void runAndReport(async () => {
+      await updateTask(id, { title })
+      setEditingSubtaskId(null)
+    })
   }
+
+  const toggleSubtask = (subtask: Task) => {
+    // 小タスクの完了は、親タスクの完了とは独立している
+    void runAndReport(() =>
+      subtask.completedAt === null
+        ? completeTask(subtask.id)
+        : reopenTask(subtask.id),
+    )
+  }
+
+  // AI分割: 結果を候補として ▼ の詳細に出し、確定したものだけを小タスクとして追加する
+  // （既存の小タスクは、完了済みを含めて変更・削除しない）
+  const startSplit = async () => {
+    setExpanded(true)
+    setSplit({ status: 'loading' })
+    const result = await requestTaskSplit({
+      title: task.title,
+      description: task.description,
+    })
+    setSplit(
+      result.ok
+        ? {
+            status: 'editing',
+            drafts: draftsFromSplit(result.subtasks),
+            failureMessage: null,
+          }
+        : {
+            status: 'editing',
+            drafts: [],
+            failureMessage: splitFailureMessage(result.reason, false),
+          },
+    )
+  }
+
+  const confirmSplit = async (drafts: CandidateDraft[]) => {
+    setSavingSplit(true)
+    try {
+      await addChildTasks(task.id, draftsToTaskInputs(drafts))
+      setSplit({ status: 'idle' })
+    } catch (error) {
+      onError(toUserMessage(error))
+    } finally {
+      setSavingSplit(false)
+    }
+  }
+
+  // 親タスクの一覧と同じく、完了した小タスクは下に下げる
+  const displaySubtasks = [...children].sort(
+    (a, b) => Number(a.completedAt !== null) - Number(b.completedAt !== null),
+  )
+
+  // 分割・追加で小タスクが増えたら、結果が見えるよう自動で詳細を開く
+  const subtaskCount = children.length
+  const prevSubtaskCount = useRef(subtaskCount)
+  useEffect(() => {
+    if (subtaskCount > prevSubtaskCount.current) setExpanded(true)
+    prevSubtaskCount.current = subtaskCount
+  }, [subtaskCount])
 
   return (
     <li className="ui-box today-row">
@@ -192,8 +260,8 @@ function TaskRow({
           <input
             type="checkbox"
             className="today-checkbox"
-            checked={task.completed}
-            onChange={() => onToggle(task.id)}
+            checked={completed}
+            onChange={() => onToggle(task)}
             aria-label={`「${task.title}」の完了状態を切り替える`}
           />
         </label>
@@ -218,6 +286,7 @@ function TaskRow({
               className="ui-input today-edit-input"
               aria-label="タスク名を編集"
               value={editingTitle}
+              maxLength={TASK_TITLE_MAX_LENGTH}
               onChange={(event) => onEditChange(event.target.value)}
               autoFocus
             />
@@ -243,27 +312,28 @@ function TaskRow({
         ) : (
           <>
             <span
-              className={
-                task.completed ? 'today-title completed' : 'today-title'
-              }
+              className={completed ? 'today-title completed' : 'today-title'}
             >
               {task.title}
             </span>
 
             <div className="today-actions today-row-actions">
-              <button
-                type="button"
-                className="ui-button ui-button-strong today-small-button"
-                aria-label={`「${task.title}」をAI分割（デモ）`}
-                onClick={() => onSplit(task.id)}
-              >
-                AI分割（デモ）
-              </button>
+              {isParentRow && (
+                <button
+                  type="button"
+                  className="ui-button ui-button-strong today-small-button"
+                  aria-label={`「${task.title}」をAI分割`}
+                  disabled={split.status !== 'idle'}
+                  onClick={() => void startSplit()}
+                >
+                  {split.status === 'loading' ? '分割中…' : 'AI分割'}
+                </button>
+              )}
               <button
                 type="button"
                 className="ui-button today-small-button"
                 aria-label={`「${task.title}」を編集`}
-                onClick={() => onEditStart(task.id)}
+                onClick={() => onEditStart(task)}
               >
                 編集
               </button>
@@ -271,7 +341,7 @@ function TaskRow({
                 type="button"
                 className="ui-button today-small-button"
                 aria-label={`「${task.title}」を削除`}
-                onClick={() => onDelete(task.id)}
+                onClick={() => onDelete(task)}
               >
                 削除
               </button>
@@ -283,33 +353,31 @@ function TaskRow({
       {expanded && (
         <div className="today-detail">
           <label className="today-deadline">
+            予定:
+            {dateInput('start', task.scheduledStartDate, '予定日')}
+          </label>
+          <label className="today-deadline">
+            〜{dateInput('end', task.scheduledEndDate, '予定の終了日')}
+          </label>
+          <label className="today-deadline">
             締切:
-            <input
-              type="date"
-              className="ui-input today-deadline-input"
-              value={deadlineDraft ?? task.deadline}
-              aria-label={`「${task.title}」の締め切り`}
-              onChange={(event) => setDeadlineDraft(event.target.value)}
-              onBlur={commitDeadline}
-              onKeyDown={(event) => {
-                if (event.key === 'Enter') {
-                  commitDeadline()
-                  event.currentTarget.blur()
-                }
-              }}
-            />
+            {dateInput('deadline', task.deadlineDate, '締め切り')}
           </label>
 
-          <span>親タスク</span>
+          {parent && (
+            <span className="today-parent">親タスク: {parent.title}</span>
+          )}
 
-          <button
-            type="button"
-            className="ui-button today-small-button today-manual-add"
-            aria-label={`「${task.title}」に小タスクを手動で追加`}
-            onClick={() => setIsAddingSubtask(true)}
-          >
-            手動で追加
-          </button>
+          {isParentRow && (
+            <button
+              type="button"
+              className="ui-button today-small-button today-manual-add"
+              aria-label={`「${task.title}」に小タスクを手動で追加`}
+              onClick={() => setIsAddingSubtask(true)}
+            >
+              手動で追加
+            </button>
+          )}
 
           {isAddingSubtask && (
             <form
@@ -322,6 +390,7 @@ function TaskRow({
               <input
                 className="ui-input today-edit-input"
                 value={newSubtaskTitle}
+                maxLength={TASK_TITLE_MAX_LENGTH}
                 onChange={(e) => setNewSubtaskTitle(e.target.value)}
                 placeholder="小タスクを入力"
                 aria-label="追加する小タスクのタイトル"
@@ -349,7 +418,22 @@ function TaskRow({
             </form>
           )}
 
-          {task.subtasks && task.subtasks.length > 0 && (
+          {split.status === 'editing' && (
+            <div className="today-split">
+              <SplitCandidateEditor
+                drafts={split.drafts}
+                failureMessage={split.failureMessage}
+                busy={savingSplit}
+                allowEmpty={false}
+                confirmLabel="小タスクとして追加"
+                onChange={(drafts) => setSplit({ ...split, drafts })}
+                onConfirm={() => void confirmSplit(split.drafts)}
+                onCancel={() => setSplit({ status: 'idle' })}
+              />
+            </div>
+          )}
+
+          {displaySubtasks.length > 0 && (
             <ul className="today-subtasks">
               {displaySubtasks.map((subtask) => (
                 <li key={subtask.id} className="today-subtask">
@@ -357,8 +441,8 @@ function TaskRow({
                     <input
                       type="checkbox"
                       className="today-checkbox"
-                      checked={subtask.completed}
-                      onChange={() => onSubtaskToggle(task.id, subtask.id)}
+                      checked={subtask.completedAt !== null}
+                      onChange={() => toggleSubtask(subtask)}
                       aria-label={`「${subtask.title}」の完了状態を切り替える`}
                     />
                   </label>
@@ -374,6 +458,7 @@ function TaskRow({
                       <input
                         className="ui-input today-edit-input"
                         value={editingSubtaskTitle}
+                        maxLength={TASK_TITLE_MAX_LENGTH}
                         onChange={(e) => setEditingSubtaskTitle(e.target.value)}
                         aria-label="小タスクのタイトル"
                         autoFocus
@@ -399,7 +484,7 @@ function TaskRow({
                     <>
                       <span
                         className={
-                          subtask.completed
+                          subtask.completedAt !== null
                             ? 'today-title completed'
                             : 'today-title'
                         }
@@ -419,7 +504,9 @@ function TaskRow({
                           type="button"
                           className="ui-button today-small-button"
                           aria-label={`「${subtask.title}」を削除`}
-                          onClick={() => onSubtaskDelete(task.id, subtask.id)}
+                          onClick={() =>
+                            void runAndReport(() => softDeleteTask(subtask.id))
+                          }
                         >
                           削除
                         </button>
@@ -437,65 +524,60 @@ function TaskRow({
 }
 
 export default function TodayPage() {
-  const todayKey = toDateKey(new Date())
-  const [tasks, setTasks] = useState<TodayTask[]>(() =>
-    loadInitialTasks(todayKey),
-  )
-  const [praiseMessage, setPraiseMessage] = useState<string | null>(null)
+  const { status, tasks, praiseRecords, errorMessage } = useAppData()
+  const todayKey = todayLocalDate()
+  const [praise, setPraise] = useState<PraiseRecord | null>(null)
   const [editingId, setEditingId] = useState<string | null>(null)
   const [editingTitle, setEditingTitle] = useState('')
-  const [confirmingReset, setConfirmingReset] = useState(false)
+  const [actionError, setActionError] = useState<string | null>(null)
 
-  useEffect(() => {
-    try {
-      const stored: StoredTasks = { date: todayKey, tasks }
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(stored))
-    } catch {
-      // 保存に失敗しても画面の動作は続ける
-    }
-  }, [tasks, todayKey])
-
-  const todayTasks = tasks.filter((task) => task.deadline === todayKey)
+  const rows = selectTodayRows(tasks, todayKey)
   // 完了したタスクは下に下げる（同じ状態どうしの並びは元の順序を保つ）
-  const displayTasks = [...todayTasks].sort(
-    (a, b) => Number(a.completed) - Number(b.completed),
+  const displayRows = [...rows].sort(
+    (a, b) =>
+      Number(a.task.completedAt !== null) - Number(b.task.completedAt !== null),
   )
-  const completedCount = todayTasks.filter((task) => task.completed).length
+  const completedCount = rows.filter(
+    (row) => row.task.completedAt !== null,
+  ).length
   const progress =
-    todayTasks.length === 0
-      ? 0
-      : Math.round((completedCount / todayTasks.length) * 100)
+    rows.length === 0 ? 0 : Math.round((completedCount / rows.length) * 100)
+  // 評価を選んだら、保存後の内容（ストアの最新）を表示に使う
+  const shownPraise = praise
+    ? (praiseRecords.find((record) => record.id === praise.id) ?? praise)
+    : null
 
-  const handleToggle = (id: string) => {
-    const target = todayTasks.find((task) => task.id === id)
-    if (!target) return
-
-    const nextCompleted = !target.completed
-    setTasks((prev) =>
-      prev.map((task) =>
-        task.id === id ? { ...task, completed: nextCompleted } : task,
-      ),
-    )
-
-    if (!nextCompleted || todayTasks.length === 0) return
-    const prevCount = completedCount
-    const nextCount = completedCount + 1
-    const prevPercent = (prevCount / todayTasks.length) * 100
-    const nextPercent = (nextCount / todayTasks.length) * 100
-    const crossedPercent =
-      Math.floor(prevPercent / 20) !== Math.floor(nextPercent / 20)
-    const crossedCount = Math.floor(prevCount / 5) !== Math.floor(nextCount / 5)
-    if (crossedPercent || crossedCount) {
-      void fetchPraise(target.title).then(setPraiseMessage)
+  const handleToggle = async (task: Task) => {
+    setActionError(null)
+    try {
+      if (task.completedAt !== null) {
+        await reopenTask(task.id)
+        return
+      }
+      // 完了は API を待たずに先に保存する（褒め言葉の生成に失敗しても完了は失われない）
+      const result = await completeTask(task.id)
+      if (!result.changed || !result.isFirstCompletion) return
+      if (!isPraiseMilestone(completedCount, completedCount + 1, rows.length)) {
+        return
+      }
+      const parentTitle =
+        task.parentId === null
+          ? null
+          : (tasks.find((t) => t.id === task.parentId)?.title ?? null)
+      const record = await generatePraiseForCompletedTask({
+        taskId: task.id,
+        parentTitle,
+      })
+      if (record) setPraise(record)
+    } catch (error) {
+      setActionError(toUserMessage(error))
     }
   }
 
   // 編集の流れは TaskAddPage と同じ: 編集 → 入力欄＋決定/キャンセル
-  const startEdit = (id: string) => {
-    const target = todayTasks.find((task) => task.id === id)
-    if (!target) return
-    setEditingId(id)
-    setEditingTitle(target.title)
+  const startEdit = (task: Task) => {
+    setEditingId(task.id)
+    setEditingTitle(task.title)
   }
 
   const cancelEdit = () => {
@@ -503,123 +585,35 @@ export default function TodayPage() {
     setEditingTitle('')
   }
 
-  const saveEdit = () => {
+  const saveEdit = async () => {
     const trimmedTitle = editingTitle.trim()
     if (!trimmedTitle || editingId === null) return
-    setTasks((prev) =>
-      prev.map((task) =>
-        task.id === editingId ? { ...task, title: trimmedTitle } : task,
-      ),
-    )
-    cancelEdit()
+    try {
+      await updateTask(editingId, { title: trimmedTitle })
+      cancelEdit()
+    } catch (error) {
+      setActionError(toUserMessage(error))
+    }
   }
 
-  const handleDelete = (id: string) => {
-    setTasks((prev) => prev.filter((task) => task.id !== id))
-    if (editingId === id) cancelEdit()
+  const handleDelete = async (task: Task) => {
+    setActionError(null)
+    try {
+      // 親を削除すると、子も一緒に削除される（論理削除）
+      await softDeleteTask(task.id)
+      if (editingId === task.id) cancelEdit()
+    } catch (error) {
+      setActionError(toUserMessage(error))
+    }
   }
 
-  const handleDeadlineChange = (id: string, deadline: string) => {
-    setTasks((prev) =>
-      prev.map((task) => (task.id === id ? { ...task, deadline } : task)),
-    )
-  }
-
-  // AI分割（デモ）: TaskAddPage と同じサンプル小タスクを、そのタスクの
-  // ▼ 詳細の中にぶら下げる（行としては増やさない）
-  const handleSplit = (id: string) => {
-    setTasks((prev) =>
-      prev.map((task) => {
-        if (task.id !== id) return task
-        const stamp = Date.now()
-        const newSubtasks: Task[] = DEMO_SUBTASKS.map((title, i) => ({
-          id: `${task.id}-demo-${stamp}-${i}`,
-          title,
-          deadline: task.deadline,
-          estimatedMinutes: null,
-          completed: false,
-        }))
-        return {
-          ...task,
-          subtasks: [...(task.subtasks ?? []), ...newSubtasks],
-        }
-      }),
-    )
-  }
-
-  const handleSubtaskRename = (
-    parentId: string,
-    subtaskId: string,
-    title: string,
-  ) => {
-    setTasks((prev) =>
-      prev.map((task) => {
-        if (task.id !== parentId || !task.subtasks) return task
-        return {
-          ...task,
-          subtasks: task.subtasks.map((subtask) =>
-            subtask.id === subtaskId ? { ...subtask, title } : subtask,
-          ),
-        }
-      }),
-    )
-  }
-
-  const handleSubtaskDelete = (parentId: string, subtaskId: string) => {
-    setTasks((prev) =>
-      prev.map((task) => {
-        if (task.id !== parentId || !task.subtasks) return task
-        return {
-          ...task,
-          subtasks: task.subtasks.filter((subtask) => subtask.id !== subtaskId),
-        }
-      }),
-    )
-  }
-
-  // 手動で追加: 分割した小タスクと同じ場所（そのタスクの詳細の中）に入れる
-  const handleSubtaskAdd = (parentId: string, title: string) => {
-    setTasks((prev) =>
-      prev.map((task) => {
-        if (task.id !== parentId) return task
-        const newSubtask: Task = {
-          id: `${task.id}-manual-${Date.now()}`,
-          title,
-          deadline: task.deadline,
-          estimatedMinutes: null,
-          completed: false,
-        }
-        return {
-          ...task,
-          subtasks: [...(task.subtasks ?? []), newSubtask],
-        }
-      }),
-    )
-  }
-
-  const handleSubtaskToggle = (parentId: string, subtaskId: string) => {
-    setTasks((prev) =>
-      prev.map((task) => {
-        if (task.id !== parentId || !task.subtasks) return task
-        return {
-          ...task,
-          subtasks: task.subtasks.map((subtask) =>
-            subtask.id === subtaskId
-              ? { ...subtask, completed: !subtask.completed }
-              : subtask,
-          ),
-        }
-      }),
-    )
-  }
-
-  // 初期状態に戻す: コンソールを使わずにダミー6件へ戻す。編集・分割・
-  // 完了の内容は消える（localStorage を消してリロードしたのと同じ結果）
-  const handleReset = () => {
-    setTasks(createInitialTasks(todayKey))
-    setEditingId(null)
-    setEditingTitle('')
-    setConfirmingReset(false)
+  const ratePraise = async (rating: PraiseRating) => {
+    if (!shownPraise) return
+    try {
+      await ratePraiseRecord(shownPraise.id, rating)
+    } catch (error) {
+      setActionError(toUserMessage(error))
+    }
   }
 
   return (
@@ -628,7 +622,7 @@ export default function TodayPage() {
 
       <div className="today-progress">
         <p className="today-progress-text">
-          進捗: {completedCount} / {todayTasks.length} 件完了（{progress}%）
+          進捗: {completedCount} / {rows.length} 件完了（{progress}%）
         </p>
         <div
           className="today-progress-track"
@@ -645,72 +639,65 @@ export default function TodayPage() {
         </div>
       </div>
 
-      {todayTasks.length === 0 ? (
-        <p>今日のタスクはありません</p>
+      {actionError && (
+        <p className="today-error" role="alert">
+          {actionError}
+        </p>
+      )}
+
+      {status === 'loading' ? (
+        <p>読み込み中…</p>
+      ) : status === 'error' ? (
+        <p className="today-error" role="alert">
+          {errorMessage}
+        </p>
+      ) : rows.length === 0 ? (
+        <p>
+          今日のタスクはありません。「タスク追加」で予定日を今日にすると、ここに表示されます。
+        </p>
       ) : (
         <ul className="today-list">
-          {displayTasks.map((task) => (
+          {displayRows.map((row) => (
             <TaskRow
-              key={task.id}
-              task={task}
-              isEditing={editingId === task.id}
-              editingTitle={editingId === task.id ? editingTitle : ''}
-              onToggle={handleToggle}
+              key={row.task.id}
+              row={row}
+              isEditing={editingId === row.task.id}
+              editingTitle={editingId === row.task.id ? editingTitle : ''}
+              onToggle={(task) => void handleToggle(task)}
               onEditStart={startEdit}
               onEditChange={setEditingTitle}
-              onEditSave={saveEdit}
+              onEditSave={() => void saveEdit()}
               onEditCancel={cancelEdit}
-              onDelete={handleDelete}
-              onDeadlineChange={handleDeadlineChange}
-              onSplit={handleSplit}
-              onSubtaskToggle={handleSubtaskToggle}
-              onSubtaskRename={handleSubtaskRename}
-              onSubtaskDelete={handleSubtaskDelete}
-              onSubtaskAdd={handleSubtaskAdd}
+              onDelete={(task) => void handleDelete(task)}
+              onError={setActionError}
             />
           ))}
         </ul>
       )}
 
-      <div className="today-reset-area">
-        {confirmingReset ? (
-          <p className="today-reset-confirm">
-            初期の6件に戻しますか？ 編集・分割・完了の内容は消えます。
-            <span className="today-actions">
-              <button
-                type="button"
-                className="ui-button today-small-button"
-                aria-label="初期の6件に戻す"
-                onClick={handleReset}
-              >
-                戻す
-              </button>
-              <button
-                type="button"
-                className="ui-button today-small-button"
-                onClick={() => setConfirmingReset(false)}
-              >
-                キャンセル
-              </button>
-            </span>
-          </p>
-        ) : (
-          <button
-            type="button"
-            className="ui-button today-small-button"
-            aria-label="タスクを初期状態に戻す"
-            onClick={() => setConfirmingReset(true)}
-          >
-            初期状態に戻す
-          </button>
-        )}
-      </div>
-
-      <PraiseModal
-        open={praiseMessage !== null}
-        onClose={() => setPraiseMessage(null)}
-      >
-        <p>{praiseMessage}</p>
+      <PraiseModal open={shownPraise !== null} onClose={() => setPraise(null)}>
+        <p>{shownPraise?.message}</p>
+        <p id="today-praise-rating-prompt" className="today-praise-prompt">
+          この褒め言葉はどうでしたか？
+        </p>
+        <div
+          className="today-praise-rating"
+          role="group"
+          aria-labelledby="today-praise-rating-prompt"
+        >
+          {PRAISE_RATING_OPTIONS.map((option) => (
+            <button
+              key={option.value}
+              type="button"
+              className="ui-button today-praise-rating-button"
+              aria-pressed={shownPraise?.rating === option.value}
+              onClick={() => void ratePraise(option.value)}
+            >
+              {option.label}
+            </button>
+          ))}
+        </div>
+        <p className="today-praise-caption">{PRAISE_RATING_CAPTION}</p>
       </PraiseModal>
     </main>
   )

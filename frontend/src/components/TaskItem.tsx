@@ -1,4 +1,4 @@
-import type { Task } from '../types'
+import type { Task } from '../types/task'
 
 type TaskItemProps = {
   task: Task
@@ -6,25 +6,24 @@ type TaskItemProps = {
 }
 
 export default function TaskItem({ task, onToggle }: TaskItemProps) {
+  const completed = task.completedAt !== null
   return (
-    <div className={task.completed ? 'task-item completed' : 'task-item'}>
+    <div className={completed ? 'task-item completed' : 'task-item'}>
       <input
         type="checkbox"
         className="task-item-checkbox"
-        checked={task.completed}
+        checked={completed}
         disabled={!onToggle}
         onChange={() => onToggle?.(task.id)}
         aria-label={`「${task.title}」の完了状態を切り替える`}
       />
       <span
-        className={
-          task.completed ? 'task-item-title completed' : 'task-item-title'
-        }
+        className={completed ? 'task-item-title completed' : 'task-item-title'}
       >
         {task.title}
       </span>
-      {task.deadline !== '' && (
-        <span className="task-item-meta">締切: {task.deadline}</span>
+      {task.deadlineDate !== null && (
+        <span className="task-item-meta">締切: {task.deadlineDate}</span>
       )}
     </div>
   )
