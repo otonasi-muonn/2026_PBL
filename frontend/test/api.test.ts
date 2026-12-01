@@ -50,6 +50,18 @@ describe('parseSplitResponse', () => {
     ],
     ['配列でない', { subtasks: 'a' }],
     ['null', null],
+    [
+      '数値の説明',
+      { subtasks: [{ title: 'a', description: 42 }, subtask('b')] },
+    ],
+    [
+      'null の説明',
+      { subtasks: [{ title: 'a', description: null }, subtask('b')] },
+    ],
+    [
+      'オブジェクトの説明',
+      { subtasks: [{ title: 'a', description: {} }, subtask('b')] },
+    ],
   ])('仕様に合わない応答（%s）は null', (_, data) => {
     expect(parseSplitResponse(data)).toBeNull()
   })
@@ -70,12 +82,17 @@ describe('requestTaskSplit', () => {
     ])
   })
 
-  test('200 以外は http_error', async () => {
-    const api = fakeFetch(() => new Response('{}', { status: 502 }))
-    expect(
-      await requestTaskSplit({ title: 't' }, { fetch: api.fetch }),
-    ).toEqual({ ok: false, reason: 'http_error' })
-  })
+  test.each([502, 201, 202])(
+    '200 以外（%i）は http_error（形の合う JSON でも受け付けない）',
+    async (status) => {
+      const api = fakeFetch(() =>
+        Response.json({ subtasks: [subtask('a'), subtask('b')] }, { status }),
+      )
+      expect(
+        await requestTaskSplit({ title: 't' }, { fetch: api.fetch }),
+      ).toEqual({ ok: false, reason: 'http_error' })
+    },
+  )
 
   test('形式が違う応答・壊れた JSON は invalid_response', async () => {
     const wrong = fakeFetch(() => Response.json({ subtasks: [subtask('a')] }))
@@ -130,5 +147,16 @@ describe('requestPraiseMessage', () => {
     expect(
       await requestPraiseMessage({ taskTitle: 't' }, { fetch: api.fetch }),
     ).toEqual({ message: 'よく頑張りました', source: 'api' })
+  })
+
+  test('200 以外（201）の応答は使わず、固定リストの褒め言葉にする', async () => {
+    const api = fakeFetch(() =>
+      Response.json({ message: 'よく頑張りました' }, { status: 201 }),
+    )
+    const result = await requestPraiseMessage(
+      { taskTitle: 't' },
+      { fetch: api.fetch, random: () => 0 },
+    )
+    expect(result.source).toBe('fallback')
   })
 })

@@ -412,6 +412,32 @@ describe('物理削除と完全削除', () => {
     ])
   })
 
+  test('削除日時が「未来」でも（時計が戻った端末）、今すぐの完全削除ですべて消える', async () => {
+    const { parent } = await seedFamilyWithHistory()
+    const event = await createCalendarEvent({
+      title: 'アルバイト',
+      startDate: '2026-12-10',
+    })
+    // 時計が進んでいた間に削除し、その後に時計が正しく戻った状態
+    const future = at('2099-01-01T00:00:00Z')
+    await softDeleteTask(parent.id, { now: future })
+    await softDeleteCalendarEvent(event.id, { now: future })
+    const result = await purgeAllDeletedDataNow()
+    expect(result).toEqual({
+      tasks: 2,
+      taskActivities: 1,
+      praiseRecords: 1,
+      calendarEvents: 1,
+    })
+    expect(await countAll()).toEqual({
+      tasks: 0,
+      taskActivities: 0,
+      praiseRecords: 0,
+    })
+    const db = await getDb()
+    expect(await db.count('calendarEvents')).toBe(0)
+  })
+
   test('期限切れの私的な予定も物理削除する', async () => {
     const event = await createCalendarEvent({
       title: 'アルバイト',

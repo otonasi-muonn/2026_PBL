@@ -551,7 +551,6 @@ export async function hardDeleteTask(id: string): Promise<RemovedCounts> {
 /**
  * 論理削除から保持期間（既定 90 日）を過ぎたデータを物理削除する（起動時に呼ぶ）。
  * タスクとその子、それらの行動履歴・褒め記録、期限切れの私的な予定を消す。
- * retentionDays に 0 を渡すと、論理削除済みのものをすべて今すぐ消す（完全削除）。
  */
 export async function purgeExpiredDeletedData(
   options: ClockOptions & { retentionDays?: number } = {},
@@ -559,7 +558,25 @@ export async function purgeExpiredDeletedData(
   const now = options.now ?? new Date()
   const retentionDays = options.retentionDays ?? DELETED_DATA_RETENTION_DAYS
   const cutoff = new Date(now.getTime() - retentionDays * MS_PER_DAY)
-  const range = IDBKeyRange.upperBound(cutoff.toISOString())
+  return purgeDeletedData(IDBKeyRange.upperBound(cutoff.toISOString()))
+}
+
+/**
+ * 論理削除済みのデータを、保持期間を待たずにすべて完全削除する。
+ * 削除日時では絞り込まない（端末の時計が戻って削除日時が「未来」になっていても消す）。
+ */
+export function purgeAllDeletedDataNow(): Promise<PurgeResult> {
+  return purgeDeletedData(undefined)
+}
+
+/**
+ * 論理削除済みのデータを物理削除する。
+ * range で削除日時を絞り込む（undefined なら論理削除済みのものすべて）。
+ * byDeletedAt インデックスには deletedAt が null の有効なデータは入っていない。
+ */
+async function purgeDeletedData(
+  range: IDBKeyRange | undefined,
+): Promise<PurgeResult> {
   const result = await runWriteTransaction(
     ['tasks', 'taskActivities', 'praiseRecords', 'calendarEvents'],
     async (tx): Promise<PurgeResult> => {
@@ -584,11 +601,4 @@ export async function purgeExpiredDeletedData(
   )
   if (result.tasks > 0 || result.calendarEvents > 0) emitDataChanged()
   return result
-}
-
-/** 論理削除済みのデータを、保持期間を待たずにすべて完全削除する */
-export function purgeAllDeletedDataNow(
-  options: ClockOptions = {},
-): Promise<PurgeResult> {
-  return purgeExpiredDeletedData({ ...options, retentionDays: 0 })
 }

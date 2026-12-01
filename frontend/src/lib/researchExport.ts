@@ -1,13 +1,9 @@
 import type { PraiseRecord } from '../types/praise'
 import type { IsoDateTime, LocalDate, Task, TaskActivity } from '../types/task'
 import { isoToLocalDate } from './dateUtils'
+import { getDb } from './db'
 import { getOrCreateParticipantId } from './participant'
-import { listPraiseRecords } from './praiseRepository'
-import {
-  DELETED_DATA_RETENTION_DAYS,
-  listAllTasksIncludingDeleted,
-  listTaskActivities,
-} from './taskRepository'
+import { DELETED_DATA_RETENTION_DAYS } from './taskRepository'
 
 // 研究用データ（JSON）の組み立て。利用者が自分でダウンロードして提出する（自動送信はしない）。
 // タスク名・説明・褒め言葉の本文などの自由記述は含めない。項目は 1 つずつ明示して取り出す
@@ -287,18 +283,32 @@ function summarizeTotals(
   }
 }
 
+/**
+ * タスク・行動履歴・褒め記録を 1 つの読み取りトランザクションで読み出す。
+ * 別々に読むと、間に別のタブの完了・再開・削除が入り、状態と履歴が別の時点のものになるため。
+ */
+async function readResearchRecords() {
+  const db = await getDb()
+  const tx = db.transaction(
+    ['tasks', 'taskActivities', 'praiseRecords'],
+    'readonly',
+  )
+  const [tasks, taskActivities, praiseRecords] = await Promise.all([
+    tx.objectStore('tasks').getAll(),
+    tx.objectStore('taskActivities').getAll(),
+    tx.objectStore('praiseRecords').getAll(),
+  ])
+  await tx.done
+  return { tasks, taskActivities, praiseRecords }
+}
+
 /** IndexedDB から読み出して、書き出す内容を組み立てる */
 export async function collectResearchExport(options: {
   appMode: string
   now?: Date
 }): Promise<ResearchExport> {
-  const [participantId, tasks, taskActivities, praiseRecords] =
-    await Promise.all([
-      getOrCreateParticipantId(),
-      listAllTasksIncludingDeleted(),
-      listTaskActivities(),
-      listPraiseRecords(),
-    ])
+  const participantId = await getOrCreateParticipantId()
+  const { tasks, taskActivities, praiseRecords } = await readResearchRecords()
   return buildResearchExport({
     participantId,
     tasks,

@@ -105,8 +105,11 @@ export function parseSplitResponse(data: unknown): SplitCandidate[] | null {
     ) {
       return null
     }
-    const trimmedDescription =
-      typeof description === 'string' ? description.trim() : ''
+    // 説明が無いときは空文字にする。あるのに文字列でない（数値・null など）なら不正な応答
+    if (description !== undefined && typeof description !== 'string') {
+      return null
+    }
+    const trimmedDescription = (description ?? '').trim()
     if (trimmedDescription.length > TASK_DESCRIPTION_MAX_LENGTH) return null
     candidates.push({ title: trimmedTitle, description: trimmedDescription })
   }
@@ -138,7 +141,8 @@ export async function requestTaskSplit(
       reason: isTimeoutError(error) ? 'timeout' : 'network_error',
     }
   }
-  if (!response.ok) return { ok: false, reason: 'http_error' }
+  // 仕様では 200 だけが成功（201 などの 2xx も失敗として扱う）
+  if (response.status !== 200) return { ok: false, reason: 'http_error' }
   try {
     const subtasks = parseSplitResponse(await response.json())
     return subtasks
@@ -179,7 +183,7 @@ export async function requestPraiseMessage(
       PRAISE_TIMEOUT_MS,
       options,
     )
-    if (response.ok) {
+    if (response.status === 200) {
       const data: unknown = await response.json()
       const message: unknown =
         typeof data === 'object' && data !== null
