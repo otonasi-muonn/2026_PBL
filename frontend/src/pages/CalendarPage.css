@@ -50,6 +50,14 @@
   background: #fff;
 }
 
+/* 前月・翌月の日付は、枠はそのままに薄く出す（押せない） */
+.calendar-day-outside {
+  border: 1.5px solid color-mix(in srgb, var(--ui-line) 30%, #fff);
+  border-radius: 6px;
+  background: #fff;
+  color: color-mix(in srgb, var(--ui-line) 40%, #fff);
+}
+
 .calendar-day[aria-current='date'] {
   border-width: 2.5px;
   font-weight: 700;
@@ -77,9 +85,77 @@
   padding-left: 20px;
 }
 
+/* 完了したタスク */
+.calendar-plan-completed {
+  color: var(--ui-muted);
+  text-decoration: line-through;
+}
+
+/* 予定ではなく締切でその日に出ているタスクの印 */
+.calendar-deadline-pill {
+  display: inline-block;
+  margin-left: 8px;
+  padding: 0 8px;
+  font-size: 0.75rem;
+}
+
+.calendar-error {
+  color: #b42318;
+  font-size: 0.875rem;
+  font-weight: 700;
+}
+
 @media (max-width: 700px) {
   .calendar-day {
     min-height: 40px;
     padding: 4px;
   }
+}
+/* 前月・翌月の日付は、枠はそのままに薄く出す（押せない）。
+   CalendarPage.css の末尾にこのルールを追加する */
+.calendar-day-outside {
+  border: 1.5px solid color-mix(in srgb, var(--ui-line) 30%, #fff);
+  border-radius: 6px;
+  background: #fff;
+  color: color-mix(in srgb, var(--ui-line) 40%, #fff);
+}
+/* 凡例と完了・未完了ドット用の追加ルール。
+   CalendarPage.css の末尾にこのまま追加する */
+
+/* 見出しの右に置く凡例 */
+.calendar-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.calendar-legend {
+  display: flex;
+  gap: 16px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: 0.875rem;
+}
+
+.calendar-legend li {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+/* 完了・未完了でドットの色を分ける */
+.calendar-dot-completed {
+  background: #4caf50;
+}
+
+.calendar-dot-pending {
+  background: #fb8c00;
+}
+
+/* 完了した予定は下のパネルでも打ち消し＋グレーにする */
+.calendar-plan-completed {
+  color: var(--ui-muted);
+  text-decoration: line-through;
 }

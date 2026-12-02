@@ -3,14 +3,22 @@ import './CalendarPage.css'
 
 const WEEKDAYS = ['月', '火', '水', '木', '金', '土', '日']
 
-// 表示月にかかわらず、同じ日に表示する仮の予定
-const SAMPLE_PLANS: Partial<Record<number, string[]>> = {
-  3: ['英単語を10個覚える'],
-  8: ['机の上を片付ける'],
-  12: ['レポートの構成を考える', 'メールを1通返す'],
-  18: ['英単語を10個覚える'],
-  21: ['1週間の取り組みを振り返る'],
-  26: ['レポートを1段落書く'],
+// 表示月にかかわらず、同じ日に表示する仮の予定（完了かどうかも持つ）
+type SamplePlan = {
+  title: string
+  completed: boolean
+}
+
+const SAMPLE_PLANS: Partial<Record<number, SamplePlan[]>> = {
+  3: [{ title: '英単語を10個覚える', completed: true }],
+  8: [{ title: '机の上を片付ける', completed: true }],
+  12: [
+    { title: 'レポートの構成を考える', completed: true },
+    { title: 'メールを1通返す', completed: false },
+  ],
+  18: [{ title: '英単語を10個覚える', completed: false }],
+  21: [{ title: '1週間の取り組みを振り返る', completed: true }],
+  26: [{ title: 'レポートを1段落書く', completed: false }],
 }
 
 function formatDay(date: Date) {
@@ -29,6 +37,10 @@ export default function CalendarPage() {
   const firstDayOffset = (displayMonth.getDay() + 6) % 7
   // 翌月の「0日」は今月の末日になる
   const daysInMonth = new Date(year, month + 1, 0).getDate()
+  // 今月の「0日」は前月の末日になる。月初の空欄には前月の日付を薄く出す
+  const daysInPrevMonth = new Date(year, month, 0).getDate()
+  // 最終週も7マスでそろえるため、月末の空欄には翌月の日付を薄く出す
+  const trailingCount = (7 - ((firstDayOffset + daysInMonth) % 7)) % 7
   const selectedDate =
     selectedDay === null ? null : new Date(year, month, selectedDay)
   const selectedPlans =
@@ -44,7 +56,25 @@ export default function CalendarPage() {
 
   return (
     <main className="page calendar-page">
-      <h1>カレンダー</h1>
+      <div className="calendar-header">
+        <h1>カレンダー</h1>
+        <ul className="calendar-legend">
+          <li>
+            <span
+              className="calendar-dot calendar-dot-completed"
+              aria-hidden="true"
+            />
+            完了
+          </li>
+          <li>
+            <span
+              className="calendar-dot calendar-dot-pending"
+              aria-hidden="true"
+            />
+            未完了
+          </li>
+        </ul>
+      </div>
       <p className="ui-note">
         モック画面です。表示している予定はダミーデータで、どの月も同じ日に同じサンプルを表示します。
       </p>
@@ -73,13 +103,26 @@ export default function CalendarPage() {
             {weekday}
           </div>
         ))}
-        {Array.from({ length: firstDayOffset }, (_, index) => (
-          <span key={`empty-${index}`} aria-hidden="true" />
-        ))}
+        {Array.from({ length: firstDayOffset }, (_, index) => {
+          // 前月の末日からさかのぼった日付
+          const day = daysInPrevMonth - firstDayOffset + 1 + index
+          return (
+            <span
+              key={`prev-${day}`}
+              className="calendar-day calendar-day-outside"
+              aria-hidden="true"
+            >
+              <span>{day}</span>
+            </span>
+          )
+        })}
         {Array.from({ length: daysInMonth }, (_, index) => {
           const day = index + 1
           const date = new Date(year, month, day)
           const plans = SAMPLE_PLANS[day] ?? []
+          // その日の予定が全部完了なら緑、未完了が残っていればオレンジ
+          const allCompleted =
+            plans.length > 0 && plans.every((plan) => plan.completed)
           const isToday = date.toDateString() === today.toDateString()
 
           return (
@@ -87,16 +130,31 @@ export default function CalendarPage() {
               key={day}
               type="button"
               className="ui-button calendar-day"
-              aria-label={`${formatDay(date)} ${plans.length > 0 ? `予定${plans.length}件` : '予定なし'}`}
+              aria-label={`${formatDay(date)} ${plans.length > 0 ? `予定${plans.length}件${allCompleted ? '（すべて完了）' : ''}` : '予定なし'}`}
               aria-pressed={selectedDay === day}
               aria-current={isToday ? 'date' : undefined}
               onClick={() => setSelectedDay(day)}
             >
               <span>{day}</span>
               {plans.length > 0 && (
-                <span className="calendar-dot" aria-hidden="true" />
+                <span
+                  className={`calendar-dot ${allCompleted ? 'calendar-dot-completed' : 'calendar-dot-pending'}`}
+                  aria-hidden="true"
+                />
               )}
             </button>
+          )
+        })}
+        {Array.from({ length: trailingCount }, (_, index) => {
+          const day = index + 1
+          return (
+            <span
+              key={`next-${day}`}
+              className="calendar-day calendar-day-outside"
+              aria-hidden="true"
+            >
+              <span>{day}</span>
+            </span>
           )
         })}
       </div>
@@ -118,8 +176,15 @@ export default function CalendarPage() {
           <p className="calendar-message">予定はありません。</p>
         ) : (
           <ul className="calendar-plans">
-            {selectedPlans.map((title) => (
-              <li key={title}>{title}</li>
+            {selectedPlans.map((plan) => (
+              <li
+                key={plan.title}
+                className={
+                  plan.completed ? 'calendar-plan-completed' : undefined
+                }
+              >
+                {plan.title}
+              </li>
             ))}
           </ul>
         )}

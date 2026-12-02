@@ -13,7 +13,6 @@ const COMPLETED_TASKS = [
 
 export default function MyPage() {
   const [rating, setRating] = useState<string | null>(null)
-  const [memo, setMemo] = useState('')
 
   return (
     <main className="page my-page">
@@ -82,22 +81,6 @@ export default function MyPage() {
             ))}
           </ul>
         </div>
-      </section>
-      <section className="my-page-section">
-        <h2 id="my-page-memo-heading" className="my-page-heading">
-          振り返りメモ（任意）
-        </h2>
-        <textarea
-          className="ui-input my-page-memo"
-          rows={4}
-          aria-labelledby="my-page-memo-heading"
-          placeholder="今日取り組めたことや、気づいたことを自由に書けます。"
-          value={memo}
-          onChange={(event) => setMemo(event.target.value)}
-        />
-        <p className="my-page-caption">
-          入力した内容は保存されません（モック）。
-        </p>
       </section>
     </main>
   )
