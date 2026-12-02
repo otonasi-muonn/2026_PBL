@@ -30,17 +30,21 @@ export default function WeekPage() {
   const days = Array.from({ length: 7 }, (_, index) =>
     addDays(today, index - 1),
   )
-  const [addingDate, setAddingDate] = useState<LocalDate | null>(null)
-  const [newTitle, setNewTitle] = useState('')
+  // 追加フォーム（どの日に、どの名前で追加するか）
+  const [addForm, setAddForm] = useState<{
+    date: LocalDate
+    title: string
+  } | null>(null)
   // 右クリックされたタスクのカード（その場に編集・削除ボタンを出す）
   const [menuTarget, setMenuTarget] = useState<CardTarget | null>(null)
-  const [editing, setEditing] = useState<CardTarget | null>(null)
-  const [editTitle, setEditTitle] = useState('')
+  const [editing, setEditing] = useState<
+    (CardTarget & { title: string }) | null
+  >(null)
   const [actionError, setActionError] = useState<string | null>(null)
   const [saving, setSaving] = useState(false)
 
-  // 保存は 1 つずつ行い、保存中は追加・編集・削除のボタンを押せなくする
-  // （連打による二重登録や、前の保存の完了で後から始めた編集が閉じるのを防ぐ）
+  // 保存は 1 つずつ行い、保存中は追加・編集・削除のボタンを押せなくする（連打による二重登録を防ぐ）。
+  // 保存が終わったときは、保存したときのフォームのままなら閉じる（後から始めた入力は閉じない）
   const runSave = async (action: () => Promise<void>) => {
     if (saving) return
     setSaving(true)
@@ -75,22 +79,19 @@ export default function WeekPage() {
 
   const startEdit = () => {
     if (!menuTarget) return
-    setEditing(menuTarget)
-    setEditTitle(
-      tasks.find((task) => task.id === menuTarget.taskId)?.title ?? '',
-    )
+    setEditing({
+      ...menuTarget,
+      title: tasks.find((task) => task.id === menuTarget.taskId)?.title ?? '',
+    })
     setMenuTarget(null)
   }
 
   const saveEdit = () => {
-    if (!editing) return
-    const { taskId } = editing
-    const title = editTitle.trim()
-    if (!title) return
+    const draft = editing
+    if (!draft || !draft.title.trim()) return
     void runSave(async () => {
-      await updateTask(taskId, { title })
-      setEditing(null)
-      setEditTitle('')
+      await updateTask(draft.taskId, { title: draft.title })
+      setEditing((current) => (current === draft ? null : current))
     })
   }
 
@@ -104,27 +105,17 @@ export default function WeekPage() {
     })
   }
 
-  const openAddForm = (date: LocalDate) => {
-    setAddingDate(date)
-    setNewTitle('')
-  }
-
-  const closeAddForm = () => {
-    setAddingDate(null)
-    setNewTitle('')
-  }
-
   // その日を予定日とするタスクとして登録する（他の画面にも表示される）
-  const addTask = (date: LocalDate) => {
-    const title = newTitle.trim()
-    if (!title) return
+  const addTask = () => {
+    const form = addForm
+    if (!form || !form.title.trim()) return
     void runSave(async () => {
       await createTask({
-        title,
-        scheduledStartDate: date,
-        scheduledEndDate: date,
+        title: form.title,
+        scheduledStartDate: form.date,
+        scheduledEndDate: form.date,
       })
-      closeAddForm()
+      setAddForm((current) => (current === form ? null : current))
     })
   }
 
@@ -149,7 +140,7 @@ export default function WeekPage() {
         {days.map((date) => {
           const dayTasks = tasksOnDate(tasks, date)
           const isToday = date === today
-          const isAdding = addingDate === date
+          const isAdding = addForm?.date === date
 
           return (
             <li
@@ -168,7 +159,7 @@ export default function WeekPage() {
                 }
                 e.preventDefault()
                 setMenuTarget(null)
-                openAddForm(date)
+                setAddForm({ date, title: '' })
               }}
             >
               <h2 className="week-day-heading">
@@ -222,7 +213,7 @@ export default function WeekPage() {
                               </button>
                             </div>
                           </>
-                        ) : isEditingThis ? (
+                        ) : isEditingThis && editing ? (
                           <form
                             className="week-add-form week-edit-form"
                             onSubmit={(e) => {
@@ -233,9 +224,14 @@ export default function WeekPage() {
                             <input
                               className="ui-input week-add-input"
                               type="text"
-                              value={editTitle}
+                              value={editing.title}
                               maxLength={TASK_TITLE_MAX_LENGTH}
-                              onChange={(e) => setEditTitle(e.target.value)}
+                              onChange={(e) =>
+                                setEditing({
+                                  ...editing,
+                                  title: e.target.value,
+                                })
+                              }
                               aria-label="予定を編集"
                               autoFocus
                             />
@@ -243,17 +239,14 @@ export default function WeekPage() {
                               <button
                                 type="submit"
                                 className="ui-button ui-button-strong"
-                                disabled={saving || !editTitle.trim()}
+                                disabled={saving || !editing.title.trim()}
                               >
                                 決定
                               </button>
                               <button
                                 type="button"
                                 className="ui-button"
-                                onClick={() => {
-                                  setEditing(null)
-                                  setEditTitle('')
-                                }}
+                                onClick={() => setEditing(null)}
                               >
                                 キャンセル
                               </button>
@@ -277,20 +270,22 @@ export default function WeekPage() {
               {dayTasks.length === 0 && !isAdding && status === 'ready' && (
                 <p className="week-empty">予定なし</p>
               )}
-              {isAdding && (
+              {addForm?.date === date && (
                 <form
                   className="week-add-form"
                   onSubmit={(e) => {
                     e.preventDefault()
-                    addTask(date)
+                    addTask()
                   }}
                 >
                   <input
                     className="ui-input week-add-input"
                     type="text"
-                    value={newTitle}
+                    value={addForm.title}
                     maxLength={TASK_TITLE_MAX_LENGTH}
-                    onChange={(e) => setNewTitle(e.target.value)}
+                    onChange={(e) =>
+                      setAddForm({ ...addForm, title: e.target.value })
+                    }
                     placeholder="予定を入力"
                     aria-label="追加する予定"
                     autoFocus
@@ -299,14 +294,14 @@ export default function WeekPage() {
                     <button
                       type="submit"
                       className="ui-button ui-button-strong"
-                      disabled={saving || !newTitle.trim()}
+                      disabled={saving || !addForm.title.trim()}
                     >
                       追加
                     </button>
                     <button
                       type="button"
                       className="ui-button"
-                      onClick={closeAddForm}
+                      onClick={() => setAddForm(null)}
                     >
                       キャンセル
                     </button>

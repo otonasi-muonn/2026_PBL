@@ -17,7 +17,8 @@ import {
   TASK_TITLE_MAX_LENGTH,
   updateTask,
 } from '../lib/taskRepository'
-import type { TaskUpdate } from '../lib/taskRepository'
+import type { TaskEditFields } from '../lib/taskEdit'
+import { changedFields, editFieldsOf } from '../lib/taskEdit'
 import { childrenOf, topLevelTasks } from '../lib/taskSelectors'
 import type { Task } from '../types/task'
 import './TaskAddPage.css'
@@ -34,46 +35,10 @@ type SplitState =
       failureMessage: string | null
     }
 
-/** 編集できる項目（日付は入力欄の値。'' は未設定） */
-type EditFields = {
-  title: string
-  start: string
-  end: string
-  deadline: string
-}
-
 /** 編集中の行の下書き。original は編集を始めたときの値 */
-type EditDraft = EditFields & {
+type EditDraft = TaskEditFields & {
   id: string
-  original: EditFields
-}
-
-function editFieldsOf(task: Task): EditFields {
-  return {
-    title: task.title,
-    start: task.scheduledStartDate ?? '',
-    end: task.scheduledEndDate ?? '',
-    deadline: task.deadlineDate ?? '',
-  }
-}
-
-/**
- * 下書きのうち、利用者が変えた項目だけを更新内容にする
- * （編集中に別のタブで変わった項目を、編集を始めたときの古い値で上書きしないため）
- */
-function changedFields(draft: EditDraft): TaskUpdate {
-  const { original } = draft
-  const update: TaskUpdate = {}
-  if (draft.title !== original.title) update.title = draft.title
-  // 予定の開始日と終了日は組で検証するため、どちらかを変えたら両方を送る
-  if (draft.start !== original.start || draft.end !== original.end) {
-    update.scheduledStartDate = draft.start || null
-    update.scheduledEndDate = draft.end || null
-  }
-  if (draft.deadline !== original.deadline) {
-    update.deadlineDate = draft.deadline || null
-  }
-  return update
+  original: TaskEditFields
 }
 
 function scheduleLabel(task: Task): string | null {
@@ -174,10 +139,10 @@ export default function TaskAddPage() {
     const draft = editing
     setListError(null)
     try {
-      const update = changedFields(draft)
+      const update = changedFields(draft.original, draft)
       if (Object.keys(update).length > 0) await updateTask(draft.id, update)
-      // 保存中に別のタスクの編集を始めていたら、そちらの編集は閉じない
-      setEditing((current) => (current?.id === draft.id ? null : current))
+      // 保存している間に入力し直したり、別の編集を始めたりしていたら、そちらは閉じない
+      setEditing((current) => (current === draft ? null : current))
     } catch (error) {
       setListError(toUserMessage(error))
     }

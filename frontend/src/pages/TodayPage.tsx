@@ -6,6 +6,7 @@ import { useToday } from '../hooks/useToday'
 import { requestTaskSplit } from '../lib/api'
 import { toUserMessage } from '../lib/dataErrors'
 import { isLocalDate, todayLocalDate } from '../lib/dateUtils'
+import { runExclusive } from '../lib/exclusive'
 import { ratePraiseRecord } from '../lib/praiseRepository'
 import {
   PRAISE_RATING_CAPTION,
@@ -51,6 +52,9 @@ type RowSplitState =
 
 type DateField = 'start' | 'end' | 'deadline'
 
+/** 完了・再開の保存を順番に行うためのロックの名前（別のタブとも共有する） */
+const TODAY_TOGGLE_LOCK = 'pbl-todo-today-toggle'
+
 /** 予定の開始日・終了日を 1 つ変えたときの更新内容（開始日と終了日の前後が逆にならないようにそろえる） */
 function scheduleUpdate(
   task: Task,
@@ -81,7 +85,8 @@ type TaskRowProps = {
   row: TodayRow
   isEditing: boolean
   editingTitle: string
-  onToggle: (task: Task) => void
+  /** completed: チェックボックスで選んだ状態（true で完了、false で未完了に戻す） */
+  onToggle: (task: Task, completed: boolean) => void
   onEditStart: (task: Task) => void
   onEditChange: (title: string) => void
   onEditSave: () => void
@@ -108,11 +113,12 @@ function TaskRow({
   const completed = task.completedAt !== null
   const [expanded, setExpanded] = useState(false)
   // 小タスクのインライン編集は行の中で完結させる
-  const [editingSubtaskId, setEditingSubtaskId] = useState<string | null>(null)
-  const [editingSubtaskTitle, setEditingSubtaskTitle] = useState('')
+  const [subtaskEdit, setSubtaskEdit] = useState<{
+    id: string
+    title: string
+  } | null>(null)
   // 「手動で追加」の入力欄も行の中で完結させる
-  const [isAddingSubtask, setIsAddingSubtask] = useState(false)
-  const [newSubtaskTitle, setNewSubtaskTitle] = useState('')
+  const [subtaskAdd, setSubtaskAdd] = useState<{ title: string } | null>(null)
   // 小タスクの追加を保存している間は「追加」を押せなくする（連打による二重登録を防ぐ）
   const [savingSubtask, setSavingSubtask] = useState(false)
   const [split, setSplit] = useState<RowSplitState>({ status: 'idle' })
@@ -177,39 +183,35 @@ function TaskRow({
   )
 
   const submitSubtaskAdd = async () => {
-    const title = newSubtaskTitle.trim()
-    if (title === '' || savingSubtask) return
+    const draft = subtaskAdd
+    if (draft === null || draft.title.trim() === '' || savingSubtask) return
     setSavingSubtask(true)
     await runAndReport(async () => {
-      await addChildTasks(task.id, [{ title, origin: 'manual' }])
-      setNewSubtaskTitle('')
-      setIsAddingSubtask(false)
+      await addChildTasks(task.id, [{ title: draft.title, origin: 'manual' }])
+      // 保存している間に入力し直したり開き直したりしていたら、そちらは閉じない
+      setSubtaskAdd((current) => (current === draft ? null : current))
     })
     setSavingSubtask(false)
   }
 
   const startSubtaskEdit = (subtask: Task) => {
-    setEditingSubtaskId(subtask.id)
-    setEditingSubtaskTitle(subtask.title)
+    setSubtaskEdit({ id: subtask.id, title: subtask.title })
   }
 
   const saveSubtaskEdit = () => {
-    const title = editingSubtaskTitle.trim()
-    if (editingSubtaskId === null || title === '') return
-    const id = editingSubtaskId
+    const draft = subtaskEdit
+    if (draft === null || draft.title.trim() === '') return
     void runAndReport(async () => {
-      await updateTask(id, { title })
-      // 保存中に別の小タスクの編集を始めていたら、そちらの編集は閉じない
-      setEditingSubtaskId((current) => (current === id ? null : current))
+      await updateTask(draft.id, { title: draft.title })
+      // 保存している間に入力し直したり、別の編集を始めたりしていたら、そちらは閉じない
+      setSubtaskEdit((current) => (current === draft ? null : current))
     })
   }
 
-  const toggleSubtask = (subtask: Task) => {
+  const toggleSubtask = (subtask: Task, completed: boolean) => {
     // 小タスクの完了は、親タスクの完了とは独立している
     void runAndReport(() =>
-      subtask.completedAt === null
-        ? completeTask(subtask.id)
-        : reopenTask(subtask.id),
+      completed ? completeTask(subtask.id) : reopenTask(subtask.id),
     )
   }
 
@@ -271,7 +273,7 @@ function TaskRow({
             type="checkbox"
             className="today-checkbox"
             checked={completed}
-            onChange={() => onToggle(task)}
+            onChange={(event) => onToggle(task, event.currentTarget.checked)}
             aria-label={`「${task.title}」の完了状態を切り替える`}
           />
         </label>
@@ -383,13 +385,13 @@ function TaskRow({
               type="button"
               className="ui-button today-small-button today-manual-add"
               aria-label={`「${task.title}」に小タスクを手動で追加`}
-              onClick={() => setIsAddingSubtask(true)}
+              onClick={() => setSubtaskAdd({ title: '' })}
             >
               手動で追加
             </button>
           )}
 
-          {isAddingSubtask && (
+          {subtaskAdd !== null && (
             <form
               className="today-edit-form today-add-form"
               onSubmit={(e) => {
@@ -399,9 +401,9 @@ function TaskRow({
             >
               <input
                 className="ui-input today-edit-input"
-                value={newSubtaskTitle}
+                value={subtaskAdd.title}
                 maxLength={TASK_TITLE_MAX_LENGTH}
-                onChange={(e) => setNewSubtaskTitle(e.target.value)}
+                onChange={(e) => setSubtaskAdd({ title: e.target.value })}
                 placeholder="小タスクを入力"
                 aria-label="追加する小タスクのタイトル"
                 autoFocus
@@ -410,17 +412,14 @@ function TaskRow({
                 <button
                   type="submit"
                   className="ui-button today-small-button"
-                  disabled={savingSubtask || newSubtaskTitle.trim() === ''}
+                  disabled={savingSubtask || subtaskAdd.title.trim() === ''}
                 >
                   追加
                 </button>
                 <button
                   type="button"
                   className="ui-button today-small-button"
-                  onClick={() => {
-                    setIsAddingSubtask(false)
-                    setNewSubtaskTitle('')
-                  }}
+                  onClick={() => setSubtaskAdd(null)}
                 >
                   キャンセル
                 </button>
@@ -452,12 +451,14 @@ function TaskRow({
                       type="checkbox"
                       className="today-checkbox"
                       checked={subtask.completedAt !== null}
-                      onChange={() => toggleSubtask(subtask)}
+                      onChange={(event) =>
+                        toggleSubtask(subtask, event.currentTarget.checked)
+                      }
                       aria-label={`「${subtask.title}」の完了状態を切り替える`}
                     />
                   </label>
 
-                  {editingSubtaskId === subtask.id ? (
+                  {subtaskEdit?.id === subtask.id ? (
                     <form
                       className="today-edit-form"
                       onSubmit={(e) => {
@@ -467,9 +468,14 @@ function TaskRow({
                     >
                       <input
                         className="ui-input today-edit-input"
-                        value={editingSubtaskTitle}
+                        value={subtaskEdit.title}
                         maxLength={TASK_TITLE_MAX_LENGTH}
-                        onChange={(e) => setEditingSubtaskTitle(e.target.value)}
+                        onChange={(e) =>
+                          setSubtaskEdit({
+                            ...subtaskEdit,
+                            title: e.target.value,
+                          })
+                        }
                         aria-label="小タスクのタイトル"
                         autoFocus
                       />
@@ -477,14 +483,14 @@ function TaskRow({
                         <button
                           type="submit"
                           className="ui-button today-small-button"
-                          disabled={editingSubtaskTitle.trim() === ''}
+                          disabled={subtaskEdit.title.trim() === ''}
                         >
                           決定
                         </button>
                         <button
                           type="button"
                           className="ui-button today-small-button"
-                          onClick={() => setEditingSubtaskId(null)}
+                          onClick={() => setSubtaskEdit(null)}
                         >
                           キャンセル
                         </button>
@@ -539,12 +545,10 @@ export default function TodayPage() {
   // 表示を待っている褒め言葉。先頭を表示し、閉じたら次を表示する
   // （応答が遅れて届いても、表示中・評価中の褒め言葉を入れ替えないため）
   const [praiseQueue, setPraiseQueue] = useState<PraiseRecord[]>([])
-  const [editingId, setEditingId] = useState<string | null>(null)
-  const [editingTitle, setEditingTitle] = useState('')
+  const [editing, setEditing] = useState<{ id: string; title: string } | null>(
+    null,
+  )
   const [actionError, setActionError] = useState<string | null>(null)
-  // 完了・再開の保存を 1 件ずつ順番に行うための待ち行列（続けて操作したときに、
-  // 保存前の古い件数で節目を判定しないため）
-  const toggleQueue = useRef<Promise<void>>(Promise.resolve())
 
   const rows = selectTodayRows(tasks, todayKey)
   // 完了したタスクは下に下げる（同じ状態どうしの並びは元の順序を保つ）
@@ -563,12 +567,12 @@ export default function TodayPage() {
     ? (praiseRecords.find((record) => record.id === praise.id) ?? praise)
     : null
 
-  /** 完了・再開を保存する。褒め言葉を出す節目を越えたときは true を返す */
-  const saveToggle = async (task: Task): Promise<boolean> => {
-    // 画面の表示が保存より遅れていても（続けて押したときなど）、保存されている最新の状態で切り替える
-    const latest = await getTask(task.id)
-    if (latest === undefined || latest.deletedAt !== null) return false
-    if (latest.completedAt !== null) {
+  /**
+   * 完了（completed が true）または再開を保存する。褒め言葉を出す節目を越えたときは true を返す。
+   * どちらの操作も、すでにその状態なら何もしない（同じチェックを続けて押しても二重に記録しない）
+   */
+  const saveToggle = async (task: Task, completed: boolean) => {
+    if (!completed) {
       await reopenTask(task.id)
       return false
     }
@@ -601,43 +605,34 @@ export default function TodayPage() {
     }
   }
 
-  const handleToggle = (task: Task) => {
-    setActionError(null)
-    const saved = toggleQueue.current.then(() => saveToggle(task))
-    // 失敗しても、後に続く完了・再開の保存は止めない
-    toggleQueue.current = saved.then(
-      () => undefined,
-      () => undefined,
-    )
-    // 褒め言葉の生成（API の応答待ち）は待ち行列の外で行い、次の完了の保存を待たせない
-    saved.then(
-      (isMilestone) => {
+  const handleToggle = (task: Task, completed: boolean) => {
+    // 完了・再開の保存と節目の判定は、別のタブも含めて 1 件ずつ順番に行う
+    // （続けて操作したときに、保存前の古い件数で節目を判定しないため）
+    void runExclusive(TODAY_TOGGLE_LOCK, async () => {
+      setActionError(null)
+      try {
+        const isMilestone = await saveToggle(task, completed)
+        // 褒め言葉の生成（API の応答待ち）は順番待ちの外で行い、次の保存を待たせない
         if (isMilestone) void showPraise(task)
-      },
-      (error: unknown) => setActionError(toUserMessage(error)),
-    )
+      } catch (error) {
+        setActionError(toUserMessage(error))
+      }
+    })
   }
 
   // 編集の流れは TaskAddPage と同じ: 編集 → 入力欄＋決定/キャンセル
   const startEdit = (task: Task) => {
-    setEditingId(task.id)
-    setEditingTitle(task.title)
-  }
-
-  const cancelEdit = () => {
-    setEditingId(null)
-    setEditingTitle('')
+    setEditing({ id: task.id, title: task.title })
   }
 
   const saveEdit = async () => {
-    const trimmedTitle = editingTitle.trim()
-    if (!trimmedTitle || editingId === null) return
-    const id = editingId
+    const draft = editing
+    if (draft === null || !draft.title.trim()) return
     setActionError(null)
     try {
-      await updateTask(id, { title: trimmedTitle })
-      // 保存中に別のタスクの編集を始めていたら、そちらの編集は閉じない
-      setEditingId((current) => (current === id ? null : current))
+      await updateTask(draft.id, { title: draft.title })
+      // 保存している間に入力し直したり、別の編集を始めたりしていたら、そちらは閉じない
+      setEditing((current) => (current === draft ? null : current))
     } catch (error) {
       setActionError(toUserMessage(error))
     }
@@ -648,7 +643,7 @@ export default function TodayPage() {
     try {
       // 親を削除すると、子も一緒に削除される（論理削除）
       await softDeleteTask(task.id)
-      setEditingId((current) => (current === task.id ? null : current))
+      setEditing((current) => (current?.id === task.id ? null : current))
     } catch (error) {
       setActionError(toUserMessage(error))
     }
@@ -709,13 +704,15 @@ export default function TodayPage() {
             <TaskRow
               key={row.task.id}
               row={row}
-              isEditing={editingId === row.task.id}
-              editingTitle={editingId === row.task.id ? editingTitle : ''}
+              isEditing={editing?.id === row.task.id}
+              editingTitle={editing?.id === row.task.id ? editing.title : ''}
               onToggle={handleToggle}
               onEditStart={startEdit}
-              onEditChange={setEditingTitle}
+              onEditChange={(title) =>
+                setEditing((current) => current && { ...current, title })
+              }
               onEditSave={() => void saveEdit()}
-              onEditCancel={cancelEdit}
+              onEditCancel={() => setEditing(null)}
               onDelete={(task) => void handleDelete(task)}
               onError={setActionError}
             />
