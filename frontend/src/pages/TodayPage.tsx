@@ -385,7 +385,9 @@ function TaskRow({
               type="button"
               className="ui-button today-small-button today-manual-add"
               aria-label={`「${task.title}」に小タスクを手動で追加`}
-              onClick={() => setSubtaskAdd({ title: '' })}
+              onClick={() =>
+                setSubtaskAdd((current) => current ?? { title: '' })
+              }
             >
               手動で追加
             </button>

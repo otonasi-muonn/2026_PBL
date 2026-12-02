@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test'
 import type { TaskEditFields } from '../src/lib/taskEdit'
-import { changedFields } from '../src/lib/taskEdit'
+import { changedFields, withEditedStart } from '../src/lib/taskEdit'
 
 const original: TaskEditFields = {
   title: 'レポートを書く',
@@ -45,6 +45,24 @@ describe('changedFields', () => {
     })
     expect(changedFields(withDeadline, original)).toEqual({
       deadlineDate: null,
+    })
+  })
+
+  test('開始日を消したら終了日も空になり、終了日より後にしたら終了日を開始日にそろえる', () => {
+    expect(withEditedStart(original, '')).toEqual({
+      ...original,
+      start: '',
+      end: '',
+    })
+    expect(withEditedStart(original, '2026-12-05')).toEqual({
+      ...original,
+      start: '2026-12-05',
+      end: '2026-12-05',
+    })
+    expect(withEditedStart(original, '2026-12-01')).toEqual({
+      ...original,
+      start: '2026-12-01',
+      end: '2026-12-02',
     })
   })
 })

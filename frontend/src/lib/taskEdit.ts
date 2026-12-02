@@ -22,6 +22,23 @@ export function editFieldsOf(task: Task): TaskEditFields {
 }
 
 /**
+ * 予定の開始日を変えたときの編集フォームの値。
+ * 開始日を消したら予定なし（終了日も空）にし、終了日より後にしたら終了日を開始日にそろえる。
+ */
+export function withEditedStart<T extends TaskEditFields>(
+  fields: T,
+  start: string,
+): T {
+  const end =
+    start === ''
+      ? ''
+      : fields.end !== '' && fields.end < start
+        ? start
+        : fields.end
+  return { ...fields, start, end }
+}
+
+/**
  * 編集を始めたときの値（original）と比べて、利用者が変えた項目だけを更新内容にする
  * （編集中に別のタブで変わった項目を、編集を始めたときの古い値で上書きしないため）
  */

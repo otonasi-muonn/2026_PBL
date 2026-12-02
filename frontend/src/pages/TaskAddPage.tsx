@@ -18,7 +18,7 @@ import {
   updateTask,
 } from '../lib/taskRepository'
 import type { TaskEditFields } from '../lib/taskEdit'
-import { changedFields, editFieldsOf } from '../lib/taskEdit'
+import { changedFields, editFieldsOf, withEditedStart } from '../lib/taskEdit'
 import { childrenOf, topLevelTasks } from '../lib/taskSelectors'
 import type { Task } from '../types/task'
 import './TaskAddPage.css'
@@ -199,7 +199,7 @@ export default function TaskAddPage() {
                   value={editing.start}
                   aria-label={`「${task.title}」の予定日`}
                   onChange={(event) =>
-                    setEditing({ ...editing, start: event.target.value })
+                    setEditing(withEditedStart(editing, event.target.value))
                   }
                 />
               </label>
