@@ -69,13 +69,8 @@ describe('POST /api/tasks/split', () => {
   })
 
   test('MOCK_LLM_ERROR → 502 LLM_ERROR', async () => {
-    // Bindings に MOCK_LLM_ERROR が定義されている前提の例（実際のキー名に合わせて調整）
-    const env = createTestEnv({ MOCK_LLM_ERROR: 'true' } as never)
-    const res = await postJson(
-      '/api/tasks/split',
-      { title: 'エラーテスト' },
-      env,
-    )
+    // モックは title が 'MOCK_LLM_ERROR' のとき LLM_ERROR を投げる
+    const res = await postJson('/api/tasks/split', { title: 'MOCK_LLM_ERROR' })
     expect(res.status).toBe(502)
     const body = (await res.json()) as ErrorBody
     expect(body.error).toEqual({
@@ -85,13 +80,10 @@ describe('POST /api/tasks/split', () => {
   })
 
   test('MOCK_LLM_TIMEOUT → 504 LLM_TIMEOUT', async () => {
-    // Bindings に MOCK_LLM_TIMEOUT が定義されている前提の例（実際のキー名に合わせて調整）
-    const env = createTestEnv({ MOCK_LLM_TIMEOUT: 'true' } as never)
-    const res = await postJson(
-      '/api/tasks/split',
-      { title: 'タイムアウトテスト' },
-      env,
-    )
+    // モックは title が 'MOCK_LLM_TIMEOUT' のとき LLM_TIMEOUT を投げる
+    const res = await postJson('/api/tasks/split', {
+      title: 'MOCK_LLM_TIMEOUT',
+    })
     expect(res.status).toBe(504)
     const body = (await res.json()) as ErrorBody
     expect(body.error).toEqual({
