@@ -56,6 +56,12 @@ backend/
 │   ├── praiseCases.json       # 誉め言葉の入力 (タスク名・親タスク名・口調)
 │   ├── run.ts                 # 各ケースを複数モデルで splitTask() / generatePraise() に渡す
 │   └── results/               # 評価結果の出力先 (手動確認用)
+├── test/                      # 自動テスト (bun test．デプロイ対象外)
+│   ├── helpers.ts             # createTestEnv (テスト用の環境変数) / postJson (JSON の POST)
+│   ├── health.test.ts         # GET /api/health
+│   ├── tasks.test.ts          # POST /api/tasks/split (正常系・入力エラー・LLMエラー)
+│   ├── parseSplitOutput.test.ts  # parseSplitOutput の単体テスト
+│   └── parsePraiseOutput.test.ts # parsePraiseOutput の単体テスト
 ├── wrangler.jsonc             # Workers設定 (vars, Rate Limiting binding)
 └── .dev.vars                  # 開発用シークレット (.gitignore 対象)
 ```
