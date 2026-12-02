@@ -77,6 +77,26 @@
   padding-left: 20px;
 }
 
+/* 完了したタスク */
+.calendar-plan-completed {
+  color: var(--ui-muted);
+  text-decoration: line-through;
+}
+
+/* 予定ではなく締切でその日に出ているタスクの印 */
+.calendar-deadline-pill {
+  display: inline-block;
+  margin-left: 8px;
+  padding: 0 8px;
+  font-size: 0.75rem;
+}
+
+.calendar-error {
+  color: #b42318;
+  font-size: 0.875rem;
+  font-weight: 700;
+}
+
 @media (max-width: 700px) {
   .calendar-day {
     min-height: 40px;

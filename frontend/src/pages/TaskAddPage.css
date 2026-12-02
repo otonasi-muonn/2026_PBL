@@ -114,6 +114,39 @@
   flex: 1 1 160px;
 }
 
+.task-add-title.completed {
+  text-decoration: line-through;
+  color: var(--ui-muted);
+}
+
+/* 編集中の行の日付（予定・終了日・締切） */
+.task-add-edit-dates {
+  display: flex;
+  flex-basis: 100%;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.task-add-edit-date {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 0.875rem;
+}
+
+/* AI 分割の候補（入力欄の下に出す） */
+.task-add-split {
+  margin: 0 0 24px;
+}
+
+.task-add-error {
+  margin: 8px 0;
+  color: #b42318;
+  font-size: 0.875rem;
+  font-weight: 700;
+}
+
 @media (max-width: 700px) {
   .task-add-header {
     flex-wrap: wrap;

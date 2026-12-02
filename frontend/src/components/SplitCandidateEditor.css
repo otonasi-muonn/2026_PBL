@@ -1,0 +1,62 @@
+/* AI 分割の候補を編集する部品（SplitCandidateEditor）のスタイル。クラス名は split-editor で始める。
+   共通の部品（.ui-*）は App.css、配色（--ui-*）は index.css にある。 */
+
+.split-editor {
+  display: grid;
+  gap: 10px;
+  border: 1.5px dashed var(--ui-line);
+  border-radius: 8px;
+  padding: 12px 14px;
+  background: var(--ui-panel);
+  overflow-wrap: anywhere;
+}
+
+.split-editor-message {
+  margin: 0;
+  color: var(--ui-muted);
+  font-size: 0.875rem;
+}
+
+.split-editor-message.failed {
+  color: var(--text);
+  font-weight: 700;
+}
+
+.split-editor-list {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding-left: 1.5em;
+}
+
+.split-editor-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.split-editor-input {
+  flex: 1 1 auto;
+}
+
+.split-editor-description {
+  margin: 4px 0 0;
+  color: var(--ui-muted);
+  font-size: 0.8rem;
+}
+
+.split-editor-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.split-editor-spacer {
+  flex: 1 1 auto;
+}
+
+.split-editor-small {
+  padding: 4px 8px;
+  font-size: 0.8rem;
+}

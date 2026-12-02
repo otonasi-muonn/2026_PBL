@@ -210,17 +210,41 @@
   flex-basis: 100%;
 }
 
-/* コンソールを使わずに初期状態へ戻すボタン（画面下部） */
-.today-reset-area {
-  margin-top: 24px;
+/* 子タスクの行で、▼ の詳細に出す親タスク名 */
+.today-parent {
+  color: var(--text);
 }
 
-.today-reset-confirm {
+/* AI 分割の候補は詳細の幅いっぱいに広げる */
+.today-split {
+  flex-basis: 100%;
+}
+
+.today-error {
+  margin: 12px 0 0;
+  color: #b42318;
+  font-size: 0.9rem;
+  font-weight: 700;
+}
+
+/* 褒めモーダルの評価（悪い・普通・良い） */
+.today-praise-prompt {
+  margin: 16px 0 8px;
+  font-size: 0.9rem;
+}
+
+.today-praise-rating {
   display: flex;
   flex-wrap: wrap;
-  align-items: center;
   gap: 8px;
-  margin: 0;
+}
+
+.today-praise-rating-button {
+  border-radius: 999px;
+}
+
+.today-praise-caption {
+  margin: 8px 0 0;
   color: var(--ui-muted);
-  font-size: 0.9rem;
+  font-size: 0.8rem;
 }
