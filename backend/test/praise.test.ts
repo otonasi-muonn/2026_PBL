@@ -1,11 +1,6 @@
-import { afterEach, describe, expect, test } from 'bun:test'
+import { describe, expect, test } from 'bun:test'
 import { praiseOutputSchema } from '../src/schemas'
 import { postJson } from './helpers'
-
-afterEach(() => {
-  delete process.env.MOCK_LLM_ERROR
-  delete process.env.MOCK_LLM_TIMEOUT
-})
 
 describe('POST /api/praise', () => {
   test('正しい入力で 200．レスポンスが praiseOutputSchema の検証に通る', async () => {
@@ -45,18 +40,18 @@ describe('POST /api/praise', () => {
       taskTitle: 'テスト',
       tone: 'energetic',
     })
-    const calm = await postJson('/api/praise', {
+    const polite = await postJson('/api/praise', {
       taskTitle: 'テスト',
-      tone: 'calm',
+      tone: 'polite',
     })
 
     const gentleJson = await gentle.json()
     const energeticJson = await energetic.json()
-    const calmJson = await calm.json()
+    const politeJson = await polite.json()
 
     expect(gentleJson).not.toEqual(energeticJson)
-    expect(gentleJson).not.toEqual(calmJson)
-    expect(energeticJson).not.toEqual(calmJson)
+    expect(gentleJson).not.toEqual(politeJson)
+    expect(energeticJson).not.toEqual(politeJson)
   })
 
   test('taskTitle が空 / 101 文字 / 無い → 400 INVALID_INPUT', async () => {
@@ -93,9 +88,7 @@ describe('POST /api/praise', () => {
   })
 
   test('MOCK_LLM_ERROR → 502 LLM_ERROR', async () => {
-    process.env.MOCK_LLM_ERROR = '1'
-
-    const res = await postJson('/api/praise', { taskTitle: 'テスト' })
+    const res = await postJson('/api/praise', { taskTitle: 'MOCK_LLM_ERROR' })
     expect(res.status).toBe(502)
     expect(await res.json()).toEqual({
       error: {
@@ -106,9 +99,7 @@ describe('POST /api/praise', () => {
   })
 
   test('MOCK_LLM_TIMEOUT → 504 LLM_TIMEOUT', async () => {
-    process.env.MOCK_LLM_TIMEOUT = '1'
-
-    const res = await postJson('/api/praise', { taskTitle: 'テスト' })
+    const res = await postJson('/api/praise', { taskTitle: 'MOCK_LLM_TIMEOUT' })
     expect(res.status).toBe(504)
     expect(await res.json()).toEqual({
       error: {

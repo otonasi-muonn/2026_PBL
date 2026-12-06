@@ -33,3 +33,7 @@ jobs:
       - name: Check backend (lint, format)
         working-directory: backend
         run: bun run check
+
+      - name: Test backend
+        working-directory: backend
+        run: bun run test
