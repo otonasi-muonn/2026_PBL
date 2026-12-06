@@ -1,6 +1,12 @@
 import app from '../src/index'
 import type { Bindings } from '../src/types'
 
+type RateLimiter = Bindings['RATE_LIMITER']
+
+const mockRateLimiter: RateLimiter = {
+  limit: async () => ({ success: true }),
+}
+
 // テスト用の環境変数 (c.env に入るもの)
 // Bindings に項目が増えたら，ここにも追加する
 export function createTestEnv(overrides: Partial<Bindings> = {}): Bindings {
@@ -13,6 +19,7 @@ export function createTestEnv(overrides: Partial<Bindings> = {}): Bindings {
     PRAISE_FALLBACK_MODEL: 'test-fallback-model',
     ALLOWED_ORIGIN: 'http://localhost:5173',
     USE_MOCK: 'true',
+    RATE_LIMITER: mockRateLimiter,
     ...overrides,
   }
 }

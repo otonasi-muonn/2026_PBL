@@ -7,8 +7,7 @@ export type Bindings = {
   PRAISE_FALLBACK_MODEL: string
   ALLOWED_ORIGIN: string // vars
   USE_MOCK: string // デフォルトは true だが，明示する場合は .dev.vars から
-  // TODO: Rate Limiting binding を wrangler.jsonc に追加したら有効化
-  // RATE_LIMITER: RateLimit
+  RATE_LIMITER: RateLimit
 }
 
 export type Env = { Bindings: Bindings }

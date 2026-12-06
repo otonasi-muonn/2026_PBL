@@ -8,6 +8,7 @@ import { errorHandler } from './errors'
 import { z } from 'zod'
 import { secureHeaders } from 'hono/secure-headers'
 import { bodyLimit } from 'hono/body-limit'
+import { rateLimit } from './rateLimit'
 
 // メッセージ日本語化
 z.config(z.locales.ja())
@@ -26,6 +27,13 @@ app.use(
     xFrameOptions: 'DENY',
   }),
 )
+
+app.use('*', async (c, next) => {
+  await next()
+  // レスポンスの中間キャッシュ禁止
+  c.header('Cache-Control', 'no-store')
+})
+
 app.use(
   '/api/*',
   cors({
@@ -41,12 +49,7 @@ app.use(
     maxSize: 4 * 1024,
   }),
 
-  // 自前
-  async (c, next) => {
-    await next()
-    // LLMのレスポンス等の中間キャッシュ禁止
-    c.header('Cache-Control', 'no-store')
-  },
+  rateLimit,
 )
 app.onError(errorHandler)
 
