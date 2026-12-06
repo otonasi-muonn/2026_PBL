@@ -23,21 +23,21 @@ describe('POST /api/tasks/split', () => {
     expect(splitOutputSchema.safeParse(await res.json()).success).toBe(true)
   })
 
-  test('title が空 / 101 文字 / 無い → 400 INVALID_INPUT', async () => {
-    const invalidTitles = [{ title: '' }, { title: 'a'.repeat(101) }, {}]
-
-    for (const payload of invalidTitles) {
-      const res = await postJson('/api/tasks/split', payload)
-      expect(res.status).toBe(400)
-      const body = (await res.json()) as ErrorBody
-      expect(body.error).toEqual({
-        code: 'INVALID_INPUT',
-        message: expect.any(String),
-      })
-    }
+  test.each([
+    ['空', { title: '' }],
+    ['101 文字', { title: 'a'.repeat(101) }],
+    ['無い', {}],
+  ])('title が%s -> 400 INVALID_INPUT', async (_label, payload) => {
+    const res = await postJson('/api/tasks/split', payload)
+    expect(res.status).toBe(400)
+    const body = (await res.json()) as ErrorBody
+    expect(body.error).toEqual({
+      code: 'INVALID_INPUT',
+      message: expect.any(String),
+    })
   })
 
-  test('description が 501 文字 → 400 INVALID_INPUT', async () => {
+  test('description が 501 文字 -> 400 INVALID_INPUT', async () => {
     const res = await postJson('/api/tasks/split', {
       title: '有効なタイトル',
       description: 'a'.repeat(501),
@@ -50,7 +50,7 @@ describe('POST /api/tasks/split', () => {
     })
   })
 
-  test('JSON が壊れている → 400 INVALID_INPUT', async () => {
+  test('JSON が壊れている -> 400 INVALID_INPUT', async () => {
     const res = await app.request(
       '/api/tasks/split',
       {
@@ -68,7 +68,7 @@ describe('POST /api/tasks/split', () => {
     })
   })
 
-  test('MOCK_LLM_ERROR → 502 LLM_ERROR', async () => {
+  test('MOCK_LLM_ERROR -> 502 LLM_ERROR', async () => {
     // モックは title が 'MOCK_LLM_ERROR' のとき LLM_ERROR を投げる
     const res = await postJson('/api/tasks/split', { title: 'MOCK_LLM_ERROR' })
     expect(res.status).toBe(502)
@@ -79,7 +79,7 @@ describe('POST /api/tasks/split', () => {
     })
   })
 
-  test('MOCK_LLM_TIMEOUT → 504 LLM_TIMEOUT', async () => {
+  test('MOCK_LLM_TIMEOUT -> 504 LLM_TIMEOUT', async () => {
     // モックは title が 'MOCK_LLM_TIMEOUT' のとき LLM_TIMEOUT を投げる
     const res = await postJson('/api/tasks/split', {
       title: 'MOCK_LLM_TIMEOUT',
