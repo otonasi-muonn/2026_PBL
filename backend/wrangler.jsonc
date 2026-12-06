@@ -36,6 +36,17 @@
       },
     },
   },
+  // Cloudflare Workers の Rate Limiting binding
+  // 参考: https://developers.cloudflare.com/workers/runtime-apis/bindings/rate-limit/
+  "ratelimits": [
+    {
+      "name": "RATE_LIMITER",
+      "namespace_id": "1001",
+      // 10回/分
+      "simple": { "limit": 10, "period": 60 },
+    },
+  ],
+
   // "kv_namespaces": [
   //   {
   //     "binding": "MY_KV_NAMESPACE",
