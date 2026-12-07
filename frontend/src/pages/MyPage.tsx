@@ -48,7 +48,7 @@ function completedDayLabel(completedAt: string, today: string): string {
 export default function MyPage() {
   const { status, tasks, praiseRecords, participantId, errorMessage } =
     useAppData()
-  const [memo, setMemo] = useState('')
+
   const [actionError, setActionError] = useState<string | null>(null)
   const [exportPreview, setExportPreview] = useState<ResearchExport | null>(
     null,
@@ -227,21 +227,6 @@ export default function MyPage() {
             </ul>
           )}
         </div>
-      </section>
-
-      <section className="my-page-section">
-        <h2 id="my-page-memo-heading" className="my-page-heading">
-          振り返りメモ（任意）
-        </h2>
-        <textarea
-          className="ui-input my-page-memo"
-          rows={4}
-          aria-labelledby="my-page-memo-heading"
-          placeholder="今日取り組めたことや、気づいたことを自由に書けます。"
-          value={memo}
-          onChange={(event) => setMemo(event.target.value)}
-        />
-        <p className="my-page-caption">入力した内容は保存されません。</p>
       </section>
 
       <section

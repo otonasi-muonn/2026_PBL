@@ -159,4 +159,92 @@
   .task-add-subtasks {
     margin-left: 16px;
   }
+
+  .task-add-detail {
+    padding-left: 16px;
+  }
+
+  .task-add-detail .task-add-subtasks {
+    margin-left: 16px;
+  }
+}
+
+/* 登録済みタスクの ▼ 詳細（今日のタスクと同じ形。旧版 TaskAdd_split から移植） */
+
+/* 親タスクは行と詳細を1つの枠で囲む */
+.task-add-parent-box {
+  border: 2px solid var(--ui-line);
+  border-radius: 8px;
+  background: #fff;
+  padding: 10px 14px;
+}
+
+/* 枠は親ボックス側にあるので、親の行自体は枠なしにする */
+.task-add-row-parent {
+  border: none;
+  border-radius: 0;
+  padding: 0;
+  background: transparent;
+}
+
+/* 親タスク左端の ▼ トグル（今日のタスクの .today-expand と同じ見た目。
+   ボタンのデフォルトの灰色背景・枠は出さない） */
+.task-add-toggle {
+  appearance: none;
+  -webkit-appearance: none;
+  background: transparent;
+  border: none;
+  padding: 4px;
+  font-size: 0.95rem;
+  color: inherit;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+/* ▼ で開く詳細（今日のタスクの .today-detail と同じ形で枠の中に出す） */
+.task-add-detail {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 16px;
+  margin-top: 8px;
+  padding-left: 38px;
+  color: var(--ui-muted);
+  font-size: 0.9rem;
+}
+
+.task-add-detail .task-add-subtasks {
+  flex-basis: 100%;
+  margin: 6px 0 0;
+  margin-left: 28px;
+  padding: 0;
+}
+
+/* 詳細の中の AI 分割の候補も、詳細の中で1行ぶん取る */
+.task-add-detail .task-add-split {
+  flex-basis: 100%;
+  margin: 0;
+}
+
+.task-add-manual-add {
+  margin-left: auto;
+}
+
+.task-add-child-form {
+  flex-basis: 100%;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.task-add-child-input {
+  flex: 1 1 160px;
+}
+
+/* 詳細の日付ラベル（今日のタスクの .today-deadline と同じ並び） */
+.task-add-detail-date {
+  display: flex;
+  align-items: center;
+  gap: 6px;
 }

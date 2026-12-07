@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useAppData } from '../hooks/useAppData'
 import { useToday } from '../hooks/useToday'
 import { toUserMessage } from '../lib/dataErrors'
@@ -10,7 +10,7 @@ import {
   updateTask,
 } from '../lib/taskRepository'
 import { isScheduledOn, tasksOnDate } from '../lib/taskSelectors'
-import type { LocalDate } from '../types/task'
+import type { LocalDate, Task } from '../types/task'
 import './WeekPage.css'
 
 // 直近の予定画面。保存されているタスクのうち、予定期間がその日を含むか、
@@ -19,6 +19,20 @@ import './WeekPage.css'
 /** どの日のどのタスクのカードか（期間の予定は複数の日に出るため、日付も持つ） */
 type CardTarget = { date: LocalDate; taskId: string }
 
+/** 優先度順: 最優先 → 通常 → 最低。優先度が無いタスクは通常として扱う */
+function priorityRank(task: Task): number {
+  const priority = task.priority ?? 'normal'
+  return priority === 'highest' ? 0 : priority === 'lowest' ? 2 : 1
+}
+
+/** 列の中の並び（今日のタスクと同じ: 完了は下、未完了の中では優先度順） */
+function compareByPriority(a: Task, b: Task): number {
+  return (
+    Number(a.completedAt !== null) - Number(b.completedAt !== null) ||
+    priorityRank(a) - priorityRank(b)
+  )
+}
+
 function isSameCard(target: CardTarget | null, date: LocalDate, id: string) {
   return target?.date === date && target.taskId === id
 }
@@ -26,6 +40,8 @@ function isSameCard(target: CardTarget | null, date: LocalDate, id: string) {
 export default function WeekPage() {
   const { status, tasks, errorMessage } = useAppData()
   const today = useToday()
+  // 各列の中身（日付の下）の要素。はみ出したときのスクロールに使う
+  const bodyRefs = useRef(new Map<string, HTMLElement>())
   // 表示範囲は「昨日・今日・未来5日間」の7日間（週の区切りは使わない）
   const days = Array.from({ length: 7 }, (_, index) =>
     addDays(today, index - 1),
@@ -76,6 +92,18 @@ export default function WeekPage() {
       window.removeEventListener('mousedown', onMouseDown)
     }
   }, [menuTarget])
+
+  // 追加フォーム・編集フォーム・編集/削除ボタンが枠の下に出てしまったら、
+  // 日付は固定のまま中身だけをスクロールして、枠の中に見せる
+  useEffect(() => {
+    const key = addForm?.date ?? menuTarget?.date ?? editing?.date
+    if (!key) return
+    const body = bodyRefs.current.get(key)
+    const target = body?.querySelector(
+      '.week-add-form, [data-menu-open="true"]',
+    )
+    target?.scrollIntoView({ block: 'nearest' })
+  }, [addForm, menuTarget, editing])
 
   const startEdit = () => {
     if (!menuTarget) return
@@ -138,14 +166,29 @@ export default function WeekPage() {
       )}
       <ul className="week-grid" role="list">
         {days.map((date) => {
-          const dayTasks = tasksOnDate(tasks, date)
+          const dayTasks = [...tasksOnDate(tasks, date)].sort(compareByPriority)
           const isToday = date === today
           const isAdding = addForm?.date === date
+          // フォームや編集/削除ボタンが開いている間は、その高さの分も
+          // 件数に数えて表示する文字数を絞り、枠に収まりやすくする
+          const effectiveCount =
+            dayTasks.length +
+            (isAdding ? 3 : 0) +
+            (editing?.date === date ? 3 : 0) +
+            (menuTarget?.date === date ? 2 : 0)
+          const densityClass =
+            effectiveCount >= 9
+              ? ' week-column-packed'
+              : effectiveCount >= 6
+                ? ' week-column-crowded'
+                : effectiveCount >= 4
+                  ? ' week-column-many'
+                  : ''
 
           return (
             <li
               key={date}
-              className="ui-box week-column"
+              className={`ui-box week-column${densityClass}`}
               aria-current={isToday ? 'date' : undefined}
               onContextMenu={(e) => {
                 // タスクのカードの上はカード側のメニュー、入力フォームの上は
@@ -166,148 +209,163 @@ export default function WeekPage() {
                 {formatMonthDay(date)}
                 {isToday && <span className="ui-pill">今日</span>}
               </h2>
-              {dayTasks.length > 0 && (
-                <ul className="week-tasks" role="list">
-                  {dayTasks.map((task) => {
-                    const isEditingThis = isSameCard(editing, date, task.id)
-                    const isMenuOpen = isSameCard(menuTarget, date, task.id)
-                    const completed = task.completedAt !== null
-                    // 予定ではなく締切でこの日に出ているタスク
-                    const deadlineOnly = !isScheduledOn(task, date)
-                    return (
-                      <li
-                        key={task.id}
-                        className={
-                          completed
-                            ? 'ui-box week-card week-card-completed'
-                            : 'ui-box week-card'
-                        }
-                        data-menu-open={isMenuOpen ? 'true' : undefined}
-                        onContextMenu={(e) => {
-                          if (isEditingThis) return
-                          e.preventDefault()
-                          e.stopPropagation()
-                          setEditing(null)
-                          setMenuTarget({ date, taskId: task.id })
-                        }}
-                      >
-                        {isMenuOpen ? (
-                          <>
-                            {task.title}
-                            <div className="week-card-actions">
-                              <button
-                                type="button"
-                                className="ui-button ui-button-strong"
-                                disabled={saving}
-                                onClick={startEdit}
-                              >
-                                編集
-                              </button>
-                              <button
-                                type="button"
-                                className="ui-button"
-                                disabled={saving}
-                                onClick={deleteTask}
-                              >
-                                削除
-                              </button>
-                            </div>
-                          </>
-                        ) : isEditingThis && editing ? (
-                          <form
-                            className="week-add-form week-edit-form"
-                            onSubmit={(e) => {
-                              e.preventDefault()
-                              saveEdit()
-                            }}
-                          >
-                            <input
-                              className="ui-input week-add-input"
-                              type="text"
-                              value={editing.title}
-                              maxLength={TASK_TITLE_MAX_LENGTH}
-                              onChange={(e) =>
-                                setEditing({
-                                  ...editing,
-                                  title: e.target.value,
-                                })
-                              }
-                              aria-label="予定を編集"
-                              autoFocus
-                            />
-                            <div className="week-add-actions">
-                              <button
-                                type="submit"
-                                className="ui-button ui-button-strong"
-                                disabled={saving || !editing.title.trim()}
-                              >
-                                決定
-                              </button>
-                              <button
-                                type="button"
-                                className="ui-button"
-                                onClick={() => setEditing(null)}
-                              >
-                                キャンセル
-                              </button>
-                            </div>
-                          </form>
-                        ) : (
-                          <>
-                            {task.title}
-                            {deadlineOnly && (
-                              <span className="ui-pill week-deadline-pill">
-                                締切
+              <div
+                className="week-column-body"
+                ref={(el) => {
+                  if (el) {
+                    bodyRefs.current.set(date, el)
+                  } else {
+                    bodyRefs.current.delete(date)
+                  }
+                }}
+              >
+                {dayTasks.length > 0 && (
+                  <ul className="week-tasks" role="list">
+                    {dayTasks.map((task) => {
+                      const isEditingThis = isSameCard(editing, date, task.id)
+                      const isMenuOpen = isSameCard(menuTarget, date, task.id)
+                      const completed = task.completedAt !== null
+                      // 予定ではなく締切でこの日に出ているタスク
+                      const deadlineOnly = !isScheduledOn(task, date)
+                      return (
+                        <li
+                          key={task.id}
+                          className={
+                            completed
+                              ? 'ui-box week-card week-card-completed'
+                              : 'ui-box week-card'
+                          }
+                          data-menu-open={isMenuOpen ? 'true' : undefined}
+                          onContextMenu={(e) => {
+                            if (isEditingThis) return
+                            e.preventDefault()
+                            e.stopPropagation()
+                            setEditing(null)
+                            setMenuTarget({ date, taskId: task.id })
+                          }}
+                        >
+                          {isMenuOpen ? (
+                            <>
+                              <span className="week-card-title">
+                                {task.title}
                               </span>
-                            )}
-                          </>
-                        )}
-                      </li>
-                    )
-                  })}
-                </ul>
-              )}
-              {dayTasks.length === 0 && !isAdding && status === 'ready' && (
-                <p className="week-empty">予定なし</p>
-              )}
-              {addForm?.date === date && (
-                <form
-                  className="week-add-form"
-                  onSubmit={(e) => {
-                    e.preventDefault()
-                    addTask()
-                  }}
-                >
-                  <input
-                    className="ui-input week-add-input"
-                    type="text"
-                    value={addForm.title}
-                    maxLength={TASK_TITLE_MAX_LENGTH}
-                    onChange={(e) =>
-                      setAddForm({ ...addForm, title: e.target.value })
-                    }
-                    placeholder="予定を入力"
-                    aria-label="追加する予定"
-                    autoFocus
-                  />
-                  <div className="week-add-actions">
-                    <button
-                      type="submit"
-                      className="ui-button ui-button-strong"
-                      disabled={saving || !addForm.title.trim()}
-                    >
-                      追加
-                    </button>
-                    <button
-                      type="button"
-                      className="ui-button"
-                      onClick={() => setAddForm(null)}
-                    >
-                      キャンセル
-                    </button>
-                  </div>
-                </form>
-              )}
+                              <div className="week-card-actions">
+                                <button
+                                  type="button"
+                                  className="ui-button ui-button-strong"
+                                  disabled={saving}
+                                  onClick={startEdit}
+                                >
+                                  編集
+                                </button>
+                                <button
+                                  type="button"
+                                  className="ui-button"
+                                  disabled={saving}
+                                  onClick={deleteTask}
+                                >
+                                  削除
+                                </button>
+                              </div>
+                            </>
+                          ) : isEditingThis && editing ? (
+                            <form
+                              className="week-add-form week-edit-form"
+                              onSubmit={(e) => {
+                                e.preventDefault()
+                                saveEdit()
+                              }}
+                            >
+                              <input
+                                className="ui-input week-add-input"
+                                type="text"
+                                value={editing.title}
+                                maxLength={TASK_TITLE_MAX_LENGTH}
+                                onChange={(e) =>
+                                  setEditing({
+                                    ...editing,
+                                    title: e.target.value,
+                                  })
+                                }
+                                aria-label="予定を編集"
+                                autoFocus
+                              />
+                              <div className="week-add-actions">
+                                <button
+                                  type="submit"
+                                  className="ui-button ui-button-strong"
+                                  disabled={saving || !editing.title.trim()}
+                                >
+                                  決定
+                                </button>
+                                <button
+                                  type="button"
+                                  className="ui-button"
+                                  onClick={() => setEditing(null)}
+                                >
+                                  キャンセル
+                                </button>
+                              </div>
+                            </form>
+                          ) : (
+                            <>
+                              <span className="week-card-title">
+                                {task.title}
+                              </span>
+                              {deadlineOnly && (
+                                <span className="ui-pill week-deadline-pill">
+                                  締切
+                                </span>
+                              )}
+                            </>
+                          )}
+                        </li>
+                      )
+                    })}
+                  </ul>
+                )}
+                {dayTasks.length === 0 && !isAdding && status === 'ready' && (
+                  <p className="week-empty">予定なし</p>
+                )}
+                {addForm?.date === date && (
+                  <form
+                    className="week-add-form"
+                    onSubmit={(e) => {
+                      e.preventDefault()
+                      addTask()
+                    }}
+                  >
+                    <input
+                      className="ui-input week-add-input"
+                      type="text"
+                      value={addForm.title}
+                      maxLength={TASK_TITLE_MAX_LENGTH}
+                      onChange={(e) =>
+                        setAddForm({ ...addForm, title: e.target.value })
+                      }
+                      placeholder="予定を入力"
+                      aria-label="追加する予定"
+                      autoFocus
+                    />
+                    <div className="week-add-actions">
+                      <button
+                        type="submit"
+                        className="ui-button ui-button-strong"
+                        disabled={saving || !addForm.title.trim()}
+                      >
+                        追加
+                      </button>
+                      <button
+                        type="button"
+                        className="ui-button"
+                        onClick={() => setAddForm(null)}
+                      >
+                        キャンセル
+                      </button>
+                    </div>
+                  </form>
+                )}
+              </div>
             </li>
           )
         })}

@@ -103,3 +103,82 @@
     padding: 4px;
   }
 }
+/* 前月・翌月の日付は、枠はそのままに薄く出す（押せない）。
+   CalendarPage.css の末尾にこのルールを追加する */
+.calendar-day-outside {
+  border: 1.5px solid color-mix(in srgb, var(--ui-line) 30%, #fff);
+  border-radius: 6px;
+  background: #fff;
+  color: color-mix(in srgb, var(--ui-line) 40%, #fff);
+}
+/* 凡例と完了・未完了ドット用の追加ルール。
+   CalendarPage.css の末尾にこのまま追加する */
+
+/* 見出しの右に置く凡例 */
+.calendar-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.calendar-legend {
+  display: flex;
+  gap: 16px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: 0.875rem;
+}
+
+.calendar-legend li {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+/* 完了・未完了でドットの色を分ける */
+.calendar-dot-completed {
+  background: #4caf50;
+}
+
+.calendar-dot-pending {
+  background: #e53935;
+}
+
+/* 選択中の日でもドットの色は変えない（標準の「選択中は白」を上書きする） */
+.calendar-day[aria-pressed='true'] .calendar-dot {
+  background: var(--ui-avatar);
+}
+
+.calendar-day[aria-pressed='true'] .calendar-dot-completed {
+  background: #4caf50;
+}
+
+.calendar-day[aria-pressed='true'] .calendar-dot-pending {
+  background: #e53935;
+}
+
+/* 下のパネルでも、各タスクに完了・未完了の丸を付ける（標準の ・ は消して丸に置き換え） */
+.calendar-plans {
+  padding-left: 2px;
+  list-style: none;
+}
+
+.calendar-plans li {
+  position: relative;
+  padding-left: 18px;
+}
+
+.calendar-plans .calendar-dot {
+  position: absolute;
+  left: 2px;
+  top: 50%;
+  transform: translateY(-50%);
+}
+
+/* 完了した予定は下のパネルでも打ち消し＋グレーにする */
+.calendar-plan-completed {
+  color: var(--ui-muted);
+  text-decoration: line-through;
+}
