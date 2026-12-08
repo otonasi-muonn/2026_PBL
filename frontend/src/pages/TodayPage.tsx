@@ -25,6 +25,7 @@ import {
   getTask,
   listTasks,
   reopenTask,
+  setTaskPriority,
   softDeleteTask,
   TASK_TITLE_MAX_LENGTH,
   updateTask,
@@ -33,7 +34,7 @@ import type { TaskUpdate } from '../lib/taskRepository'
 import type { TodayRow } from '../lib/todayRules'
 import { isPraiseMilestone, selectTodayRows } from '../lib/todayRules'
 import type { PraiseRating, PraiseRecord } from '../types/praise'
-import type { LocalDate, Task } from '../types/task'
+import type { LocalDate, Task, TaskPriority } from '../types/task'
 import './TodayPage.css'
 
 // 今日のタスク画面。写真のモック通りの行レイアウト（☑ ▼ タイトル …）を、
@@ -51,6 +52,24 @@ type RowSplitState =
     }
 
 type DateField = 'start' | 'end' | 'deadline'
+
+/** 優先度の選択肢（詳細の中の切り替え、左から最優先・通常・最低） */
+const PRIORITY_OPTIONS: { value: TaskPriority; label: string }[] = [
+  { value: 'highest', label: '最優先' },
+  { value: 'normal', label: '通常' },
+  { value: 'lowest', label: '最低' },
+]
+
+/** 優先度の値。優先度を持つ前に保存されたタスクは通常として扱う */
+function priorityOf(task: Task): TaskPriority {
+  return task.priority ?? 'normal'
+}
+
+/** 並び替え用: 最優先 → 通常 → 最低 */
+function priorityRank(task: Task): number {
+  const priority = priorityOf(task)
+  return priority === 'highest' ? 0 : priority === 'lowest' ? 2 : 1
+}
 
 /** 完了・再開の保存を順番に行うためのロックの名前（別のタブとも共有する） */
 const TODAY_TOGGLE_LOCK = 'pbl-todo-today-toggle'
@@ -92,6 +111,7 @@ type TaskRowProps = {
   onEditSave: () => void
   onEditCancel: () => void
   onDelete: (task: Task) => void
+  onPriority: (task: Task, priority: TaskPriority) => void
   /** 行の中の操作（日付・小タスク・分割）の失敗を画面に表示する（null で表示を消す） */
   onError: (message: string | null) => void
 }
@@ -106,11 +126,13 @@ function TaskRow({
   onEditSave,
   onEditCancel,
   onDelete,
+  onPriority,
   onError,
 }: TaskRowProps) {
   const { task, parent, children } = row
   const isParentRow = task.parentId === null
   const completed = task.completedAt !== null
+  const priority = priorityOf(task)
   const [expanded, setExpanded] = useState(false)
   // 小タスクのインライン編集は行の中で完結させる
   const [subtaskEdit, setSubtaskEdit] = useState<{
@@ -252,9 +274,11 @@ function TaskRow({
     }
   }
 
-  // 親タスクの一覧と同じく、完了した小タスクは下に下げる
+  // 親タスクの一覧と同じく、完了した小タスクは下に下げ、未完了の中では優先度順にする
   const displaySubtasks = [...children].sort(
-    (a, b) => Number(a.completedAt !== null) - Number(b.completedAt !== null),
+    (a, b) =>
+      Number(a.completedAt !== null) - Number(b.completedAt !== null) ||
+      priorityRank(a) - priorityRank(b),
   )
 
   // 分割・追加で小タスクが増えたら、結果が見えるよう自動で詳細を開く
@@ -328,6 +352,12 @@ function TaskRow({
             >
               {task.title}
             </span>
+            {priority === 'highest' && (
+              <span className="ui-pill today-priority-pill-hi">★ 最優先</span>
+            )}
+            {priority === 'lowest' && (
+              <span className="ui-pill today-priority-pill-lo">最低</span>
+            )}
 
             <div className="today-actions today-row-actions">
               {isParentRow && (
@@ -375,6 +405,28 @@ function TaskRow({
             締切:
             {dateInput('deadline', task.deadlineDate, '締め切り')}
           </label>
+          <span className="today-priority">
+            優先度:
+            <span
+              className="today-priority-seg"
+              role="group"
+              aria-label={`「${task.title}」の優先度`}
+            >
+              {PRIORITY_OPTIONS.map((option) => (
+                <button
+                  key={option.value}
+                  type="button"
+                  className={`today-priority-button today-priority-${option.value}${
+                    priority === option.value ? ' selected' : ''
+                  }`}
+                  aria-pressed={priority === option.value}
+                  onClick={() => onPriority(task, option.value)}
+                >
+                  {option.label}
+                </button>
+              ))}
+            </span>
+          </span>
 
           {parent && (
             <span className="today-parent">親タスク: {parent.title}</span>
@@ -553,10 +605,13 @@ export default function TodayPage() {
   const [actionError, setActionError] = useState<string | null>(null)
 
   const rows = selectTodayRows(tasks, todayKey)
-  // 完了したタスクは下に下げる（同じ状態どうしの並びは元の順序を保つ）
+  // 完了したタスクは下に下げ、未完了の中では優先度順（最優先が一番上）にする
+  // （同じ状態・同じ優先度どうしの並びは元の順序を保つ）
   const displayRows = [...rows].sort(
     (a, b) =>
-      Number(a.task.completedAt !== null) - Number(b.task.completedAt !== null),
+      Number(a.task.completedAt !== null) -
+        Number(b.task.completedAt !== null) ||
+      priorityRank(a.task) - priorityRank(b.task),
   )
   const completedCount = rows.filter(
     (row) => row.task.completedAt !== null,
@@ -640,6 +695,17 @@ export default function TodayPage() {
     }
   }
 
+  const handlePriority = async (task: Task, priority: TaskPriority) => {
+    if (priorityOf(task) === priority) return
+    setActionError(null)
+    try {
+      // 最優先・最低は1件ずつ。同じ優先度の他のタスクは通常に戻る
+      await setTaskPriority(task.id, priority)
+    } catch (error) {
+      setActionError(toUserMessage(error))
+    }
+  }
+
   const handleDelete = async (task: Task) => {
     setActionError(null)
     try {
@@ -716,6 +782,9 @@ export default function TodayPage() {
               onEditSave={() => void saveEdit()}
               onEditCancel={() => setEditing(null)}
               onDelete={(task) => void handleDelete(task)}
+              onPriority={(task, priority) =>
+                void handlePriority(task, priority)
+              }
               onError={setActionError}
             />
           ))}

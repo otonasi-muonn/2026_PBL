@@ -248,3 +248,71 @@
   color: var(--ui-muted);
   font-size: 0.8rem;
 }
+
+/* 優先度（詳細の中、締切の横に置く切り替えと、行に出すピル） */
+.today-priority {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.today-priority-seg {
+  display: inline-flex;
+}
+
+.today-priority-button {
+  border: 1.5px solid var(--ui-line);
+  background: #fff;
+  color: var(--ui-line);
+  padding: 4px 12px;
+  font-size: 0.85rem;
+  cursor: pointer;
+  margin-left: -1.5px;
+}
+
+.today-priority-button:first-child {
+  margin-left: 0;
+  border-radius: 8px 0 0 8px;
+}
+
+.today-priority-button:last-child {
+  border-radius: 0 8px 8px 0;
+}
+
+.today-priority-button.selected {
+  position: relative;
+}
+
+.today-priority-highest.selected {
+  background: #e65100;
+  border-color: #e65100;
+  color: #fff;
+  font-weight: 700;
+}
+
+.today-priority-normal.selected {
+  background: var(--ui-line);
+  color: #fff;
+  font-weight: 700;
+}
+
+.today-priority-lowest.selected {
+  background: #78909c;
+  border-color: #78909c;
+  color: #fff;
+  font-weight: 700;
+}
+
+.today-priority-pill-hi {
+  background: #fff3e0;
+  border-color: #e65100;
+  color: #e65100;
+  font-weight: 700;
+}
+
+.today-priority-pill-lo {
+  background: #eceff1;
+  border-color: #78909c;
+  color: #546e7a;
+  font-weight: 700;
+}

@@ -4,6 +4,7 @@ import type {
   TaskActivity,
   TaskActivityType,
   TaskOrigin,
+  TaskPriority,
 } from '../types/task'
 import { DataOperationError } from './dataErrors'
 import { emitDataChanged } from './dataEvents'
@@ -48,6 +49,7 @@ export type TaskUpdate = {
   scheduledEndDate?: LocalDate | null
   deadlineDate?: LocalDate | null
   sortOrder?: number
+  priority?: TaskPriority
 }
 
 export type CompleteTaskResult = {
@@ -143,6 +145,7 @@ function toNewTaskFields(input: NewTaskInput) {
     description: normalizeTaskDescription(input.description),
     ...normalizeSchedule(input.scheduledStartDate, input.scheduledEndDate),
     deadlineDate: normalizeOptionalDate(input.deadlineDate, '締切'),
+    priority: 'normal' as TaskPriority,
     origin,
   }
 }
@@ -357,6 +360,65 @@ export async function updateTask(
       }
       next.sortOrder = update.sortOrder
     }
+    if (update.priority !== undefined) {
+      next.priority = normalizePriority(update.priority)
+    }
+    await store.put(next)
+    return next
+  })
+  emitDataChanged()
+  return task
+}
+
+function normalizePriority(priority: TaskPriority): TaskPriority {
+  if (
+    priority !== 'highest' &&
+    priority !== 'normal' &&
+    priority !== 'lowest'
+  ) {
+    throw new DataOperationError('invalid', '優先度が正しくありません')
+  }
+  return priority
+}
+
+/**
+ * 優先度を設定する。最優先・最低は全体で1件ずつに保つため、
+ * 同じ優先度が付いた他のタスクは通常に戻す（1つのトランザクションでまとめて行う）
+ */
+export async function setTaskPriority(
+  id: string,
+  priority: TaskPriority,
+  options: ClockOptions = {},
+): Promise<Task> {
+  const value = normalizePriority(priority)
+  const timestamp = nowIso(options.now)
+  const task = await runWriteTransaction(['tasks'], async (tx) => {
+    const store = tx.objectStore('tasks')
+    const current = await store.get(id)
+    if (!current) throw notFound()
+    if (current.deletedAt !== null) {
+      throw new DataOperationError(
+        'deleted',
+        '削除されたタスクは編集できません',
+      )
+    }
+    if (value !== 'normal') {
+      const all = await store.getAll()
+      for (const other of all) {
+        if (
+          other.id !== id &&
+          other.deletedAt === null &&
+          other.priority === value
+        ) {
+          await store.put({
+            ...other,
+            priority: 'normal',
+            updatedAt: timestamp,
+          })
+        }
+      }
+    }
+    const next: Task = { ...current, priority: value, updatedAt: timestamp }
     await store.put(next)
     return next
   })
