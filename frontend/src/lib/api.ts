@@ -9,9 +9,9 @@ import {
 // 利用者が AI 機能を明示的に使ったときだけ呼ぶ（タスクの保存では呼ばない）。
 // 失敗しても例外は投げず、呼び出し側がフォールバックできる結果を返す。
 
-/** タスク分割のタイムアウト（DESIGN.md のクライアント側の値） */
-export const SPLIT_TIMEOUT_MS = 20_000
-/** 褒め言葉のタイムアウト（PR #51 で 15 秒に延長された値を維持） */
+/** タスク分割のタイムアウト */
+export const SPLIT_TIMEOUT_MS = 35_000
+/** 褒め言葉のタイムアウト */
 export const PRAISE_TIMEOUT_MS = 15_000
 /** 口調を選ぶ画面が無いため、常にこの口調を使う */
 export const DEFAULT_PRAISE_TONE: PraiseTone = 'gentle'
