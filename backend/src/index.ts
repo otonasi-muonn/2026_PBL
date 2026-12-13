@@ -2,6 +2,7 @@ import { Hono } from 'hono'
 import { cors } from 'hono/cors'
 import { logger } from 'hono/logger'
 import praise from './routes/praise'
+import questionnaires from './routes/questionnaires'
 import tasks from './routes/tasks'
 import type { Env } from './types'
 import { errorHandler } from './errors'
@@ -74,6 +75,7 @@ api.get('/health', (c) => {
 
 api.route('/tasks', tasks)
 api.route('/praise', praise)
+api.route('/questionnaires', questionnaires)
 
 app.route('/api', api)
 
