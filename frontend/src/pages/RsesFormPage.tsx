@@ -5,9 +5,24 @@
 import { useState } from 'react'
 import './RsesFormPage.css'
 
-const QUESTION_COUNT = 10
-// ワイヤーの「4段階」に合わせた仮置き。正式な回答方式は未決定。
-const ANSWER_OPTIONS = ['選択肢1', '選択肢2', '選択肢3', '選択肢4']
+const QUESTIONS = [
+  '私は、自分自身にだいたい満足している。',
+  '時々、自分はまったくダメだと思うことがある。',
+  '私にはけっこう長所があると感じている。',
+  '私は、他の大半の人と同じくらいに物事がこなせる。',
+  '私には誇れるものが大してないと感じる。',
+  '時々、自分は役に立たないと強く感じることがある。',
+  '自分は少なくとも他の人と同じくらい価値のある人間だと感じている。',
+  '自分のことをもう少し尊敬できたらいいと思う。',
+  'よく、私は落ちこぼれだと思ってしまう。',
+  '私は、自分のことを前向きに考えている。',
+]
+const ANSWER_OPTIONS = [
+  '強くそう思わない', // 強賛: 4点
+  'そう思わない', // 賛: 3点
+  'そう思う', // 反: 2点
+  '強くそう思う', // 強反: 1点
+]
 
 export default function RsesFormPage() {
   const [answers, setAnswers] = useState<Record<number, string>>({})
@@ -32,16 +47,16 @@ export default function RsesFormPage() {
         <form
           onSubmit={(event) => {
             event.preventDefault()
-            if (answeredCount === QUESTION_COUNT) setStatus('completed')
+            if (answeredCount === QUESTIONS.length) setStatus('completed')
           }}
         >
-          {Array.from({ length: QUESTION_COUNT }, (_, index) => {
+          {QUESTIONS.map((question, index) => {
             const questionNumber = index + 1
 
             return (
               <fieldset key={questionNumber} className="ui-box rses-question">
                 <legend className="rses-legend">
-                  設問{questionNumber}（設問文は未決定）
+                  設問{questionNumber}. {question}
                 </legend>
                 <div className="rses-options">
                   {ANSWER_OPTIONS.map((option) => (
@@ -67,13 +82,13 @@ export default function RsesFormPage() {
             )
           })}
           <p className="rses-progress" aria-live="polite">
-            回答済み {answeredCount} / {QUESTION_COUNT}
+            回答済み {answeredCount} / {QUESTIONS.length}
           </p>
           <div className="rses-actions">
             <button
               type="submit"
               className="ui-button ui-button-strong"
-              disabled={answeredCount !== QUESTION_COUNT}
+              disabled={answeredCount !== QUESTIONS.length}
             >
               回答を完了する
             </button>
