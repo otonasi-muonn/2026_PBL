@@ -5,6 +5,7 @@
 - 個々人に合わせた誉め言葉生成．(MVPでは，タスク内容とユーザが選択した口調によって個別化)
 - タスクの本文・タイトルを用いたタスク分割．(サブタスクは 2~5 件)
 - 誉め言葉の口調・トーンを設定できること．(プリセットから選択．APIは対応済みだが，現在のフロントエンドには選択画面が無く，常に `gentle` を送る)
+- RSES-J (自尊感情尺度) の回答の検証と採点．(スキーマと採点関数のみ実装済み．エンドポイントは未実装．詳細は [RSES-J](#rses-j) を参照)
 
 ### 非機能要件
 
@@ -49,7 +50,8 @@ backend/
 │       ├── generatePraise.ts  # 同上
 │       ├── serviceUtils.ts    # toTag (ユーザ入力のタグ化・XMLエスケープ)
 │       ├── mockSplitTask.ts   # splitTask のモック (MOCK_LLM_ERROR / MOCK_LLM_TIMEOUT でエラーを再現)
-│       └── mockGeneratePraise.ts # generatePraise のモック (同上)
+│       ├── mockGeneratePraise.ts # generatePraise のモック (同上)
+│       └── scoreRses.ts       # RSES-J の採点 (LLM は使わない純粋関数)
 ├── eval/                      # 評価セット (開発時のLLM選択テスト用．**未実装**)
 │   ├── models.json            # 比較するモデルの一覧
 │   ├── splitCases.json        # 分割の入力 (タイトル・本文) と期待条件 (サブタスク数の範囲)
@@ -64,7 +66,8 @@ backend/
 │   ├── middleware.test.ts     # セキュリティヘッダ・CORS・ボディサイズ制限
 │   ├── rateLimit.test.ts      # レート制限
 │   ├── parseSplitOutput.test.ts  # parseSplitOutput の単体テスト
-│   └── parsePraiseOutput.test.ts # parsePraiseOutput の単体テスト
+│   ├── parsePraiseOutput.test.ts # parsePraiseOutput の単体テスト
+│   └── scoreRses.test.ts      # RSES-J のスキーマと scoreRses の単体テスト
 ├── wrangler.jsonc             # Workers設定 (vars, Rate Limiting binding)
 ├── .dev.vars.example          # .dev.vars のひな形
 └── .dev.vars                  # 開発用シークレット (.gitignore 対象)
@@ -148,6 +151,7 @@ export type PraiseEnv = LlmEnv &
 // services の関数シグネチャ
 splitTask(input: SplitInput, env: SplitEnv): Promise<SplitOutput>
 generatePraise(input: PraiseInput, env: PraiseEnv): Promise<PraiseOutput>
+scoreRses(input: RsesInput): RsesOutput // LLM を使わないため env を取らない (同期)
 ```
 
 ### 依存関係
@@ -333,6 +337,65 @@ LLMの混雑を回避するため，エラーを返す前に `llm.ts` で **フ�
 
 > [!MEMO]
 > 現時点では，上記のような分け方にしているが，**オリジナルキャラクター (ボイス付き)** を当てることで，より褒めの効果を上げる方法も考慮中．
+
+## RSES-J
+
+ローゼンバーグ自尊感情尺度 日本語版 (10項目・4件法) の回答を検証し，採点する．
+スキーマは `schemas.ts`，採点は `services/scoreRses.ts` の `scoreRses()` に置く．
+**エンドポイントは未実装** で，現在はどこからも呼ばれていない．
+
+### 入力 (`rsesInputSchema`)
+
+```jsonc
+{
+  // 必須, ちょうど10件．answers[i] が設問 i+1 の回答
+  "answers": [
+    "agree",
+    "disagree",
+    "strongly_agree",
+    "agree",
+    "disagree",
+    "strongly_disagree",
+    "agree",
+    "disagree",
+    "disagree",
+    "agree",
+  ],
+}
+```
+
+| 値                  | 画面の選択肢     | 同意の度合い |
+| ------------------- | ---------------- | ------------ |
+| `strongly_disagree` | 強くそう思わない | 1            |
+| `disagree`          | そう思わない     | 2            |
+| `agree`             | そう思う         | 3            |
+| `strongly_agree`    | 強くそう思う     | 4            |
+
+- 入力は「どのくらいそう思うか」の回答そのものとし，得点は含めない．(保存・送信するのが得点だけだと，採点方法を直したときに元の回答へ戻せなくなるため)
+- 値を数値ではなく文字列にしているのは，同意の度合いと逆転処理後の得点を取り違えないようにするため．
+
+### 出力 (`rsesOutputSchema`)
+
+```jsonc
+{
+  "itemScores": [3, 3, 4, 3, 3, 4, 3, 3, 3, 3], // ちょうど10件, 各 1~4 の整数 (逆転処理後)
+  "totalScore": 32, // 10~40 の整数．itemScores の合計と一致しなければエラー
+}
+```
+
+### 採点規則
+
+- 設問 2・5・6・8・9 は **逆転項目** とし，得点を `5 - 同意の度合い` にする．それ以外の設問は同意の度合いをそのまま得点にする．
+- `totalScore` は 10 項目の得点の合計 (10~40 点) で，**高いほど自尊感情が高い**．
+- 採点は LLM を使わない純粋関数で行う．検証済みの入力 (`RsesInput`) を受け取る前提で，入力の検証は呼び出し側 (将来のルートでは `jsonValidator(rsesInputSchema)`) が行う．
+
+### 未決事項
+
+| 項目                     | 現状                                         | 備考                                                                                                                                                                                          |
+| ------------------------ | -------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| エンドポイント           | 作らない                                     | 作る場合は回答がサーバに送られる．[データの送信](#非機能要件) の方針と，フロントエンドの [DATA_DESIGN.md](../../frontend/docs/DATA_DESIGN.md) (アンケートは端末内に保存) との整合を先に決める |
+| 実施時期・日時・スキップ | 入力に含めない                               | 初回と約4週間後の2回実施する構想だが，実施方法が未決定のため                                                                                                                                  |
+| 画面との対応             | 画面 (`RsesFormPage.tsx`) は文言で回答を持つ | 画面の選択肢・設問の順番を変える場合は，このスキーマと採点規則も合わせて直す                                                                                                                  |
 
 ## AI関連
 
