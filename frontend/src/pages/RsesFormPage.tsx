@@ -48,9 +48,9 @@ export default function RsesFormPage() {
   // 「回答を完了する」を押したときに採点 API を呼び出す
   async function handleSubmit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault()
-    if (!isAllAnswered || isSubmitting) return
+    if (!isAllAnswered || isSubmitting) return // 応答がすべて揃っていない、または通信中なら何もしない
 
-    setStatus('submitting')
+    setStatus('submitting') // 画面状態を「採点中」にする
     setErrorMessage(null)
 
     // 画面の { 1: 'agree', ... } を、API 仕様どおりの設問 1〜10 順の配列へ変換する
@@ -79,7 +79,7 @@ export default function RsesFormPage() {
       <p>
         フロー図の構想では、初回に任意で回答し、約4週間後に同じアンケートへもう一度回答して、自分の変化を確認します（実施方法の詳細は未決定）。回答しなくてもアプリは利用できます。
       </p>
-      {status === 'answering' || status === 'submitting' ? (
+      {status === 'answering' || status === 'submitting' ? ( // 回答中または採点中のときはフォームを表示する
         <form onSubmit={handleSubmit}>
           {QUESTIONS.map((question, index) => {
             const questionNumber = index + 1
@@ -87,7 +87,7 @@ export default function RsesFormPage() {
             return (
               <fieldset
                 key={questionNumber}
-                className="ui-box rses-question"
+                className="ui-box rses-question" // 画面状態が「採点中」のときは選択肢を無効化する
                 disabled={isSubmitting}
               >
                 <legend className="rses-legend">
@@ -130,7 +130,8 @@ export default function RsesFormPage() {
               className="ui-button ui-button-strong"
               disabled={!isAllAnswered || isSubmitting}
             >
-              {isSubmitting ? '採点中...' : '回答を完了する'}
+              {isSubmitting ? '採点中...' : '回答を完了する'} //
+              採点中のときはボタンを無効化して「採点中...」にする
             </button>
             <button
               type="button"
