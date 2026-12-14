@@ -130,8 +130,7 @@ export default function RsesFormPage() {
               className="ui-button ui-button-strong"
               disabled={!isAllAnswered || isSubmitting}
             >
-              {isSubmitting ? '採点中...' : '回答を完了する'} //
-              採点中のときはボタンを無効化して「採点中...」にする
+              {isSubmitting ? '採点中...' : '回答を完了する'}
             </button>
             <button
               type="button"
