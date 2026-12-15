@@ -1,15 +1,24 @@
 :root {
-  --bg: #ffffff;
-  --text: #1f2937;
-  --border: #e5e7eb;
-  --accent: #2563eb;
+  --bg: #f5f8fa;
+  --surface: #ffffff;
+  --text: #1c2b33;
+  --border: #dde7ed;
+  --accent: #1c546e;
 
-  /* 画面設計の配色（App.css の .ui-* と各ページのCSSで使う） */
-  --ui-line: #1c546e; /* 枠線・強調文字 */
-  --ui-fill: #ebf5fa; /* ピル・強調ボタン・選択中の背景 */
-  --ui-panel: #f7fafc; /* 列・注記の背景 */
-  --ui-muted: #5f6b73; /* 補足文字 */
-  --ui-avatar: #297399; /* アバター・小さな印 */
+  /* 画面共通の配色トークン */
+  --ui-line: #1c546e; /* 強調線・主アクション文字 */
+  --ui-border: #bfd3de; /* カード・入力欄の落ち着いた境界線 */
+  --ui-fill: #e7f3f8; /* ピル・強調ボタン・選択中の淡い背景 */
+  --ui-panel: #f2f7f9; /* サブパネル・列の背景 */
+  --ui-muted: #546670; /* 補足文字 */
+  --ui-avatar: #256b8b; /* アバター・アクセント */
+
+  /* 積み重ね・達成の穏やかな可視化用トークン */
+  --ui-success: #1f8a68;
+  --ui-success-fill: #e3f5ee;
+  --ui-success-rich: #c8eadc;
+  --ui-ring-track: #d3e2ea;
+  --ui-danger: #b42318;
 }
 
 * {
@@ -19,12 +28,24 @@
 body {
   margin: 0;
   font-family:
+    'Segoe UI',
+    'Hiragino Kaku Gothic ProN',
+    'Hiragino Sans',
+    'Yu Gothic UI',
+    'Meiryo',
     system-ui,
     -apple-system,
-    BlinkMacSystemFont,
-    'Segoe UI',
-    Roboto,
     sans-serif;
+  line-height: 1.6;
+  letter-spacing: 0.01em;
   background-color: var(--bg);
+  color: var(--text);
+  -webkit-font-smoothing: antialiased;
+}
+
+h1,
+h2,
+h3 {
+  line-height: 1.35;
   color: var(--text);
 }

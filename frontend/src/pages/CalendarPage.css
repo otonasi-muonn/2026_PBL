@@ -1,9 +1,41 @@
-/* カレンダー画面（CalendarPage）専用のスタイル。クラス名は calendar- で始める。
-   共通の部品（.ui-*）は App.css、配色（--ui-*）は index.css にある。 */
+/* カレンダー画面（CalendarPage）専用のスタイル。クラス名は calendar- で始める。 */
 
 .calendar-page {
-  max-width: 760px;
+  max-width: 820px;
   overflow-wrap: anywhere;
+}
+
+.calendar-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 12px 16px;
+  margin-bottom: 20px;
+}
+
+.calendar-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 14px;
+  margin: 0;
+  padding: 6px 12px;
+  border-radius: 999px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  list-style: none;
+  font-size: 0.82rem;
+  color: var(--ui-muted);
+}
+
+.calendar-legend li {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.calendar-card {
+  padding: 18px;
 }
 
 .calendar-toolbar {
@@ -11,174 +43,260 @@
   flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  margin-bottom: 12px;
+  margin-bottom: 14px;
   gap: 12px;
 }
 
 .calendar-month,
 .calendar-details-heading {
   margin: 0;
-  font-size: 1.1rem;
+  font-size: 1.12rem;
 }
 
 .calendar-grid {
   display: grid;
   grid-template-columns: repeat(7, minmax(0, 1fr));
-  gap: 4px;
+  gap: 6px;
 }
 
 .calendar-weekday {
-  padding: 6px 0;
-  font-size: 0.875rem;
+  padding: 4px 0 8px;
+  font-size: 0.82rem;
   font-weight: 700;
+  color: var(--ui-muted);
   text-align: center;
 }
 
 .calendar-day {
   display: flex;
   flex-direction: column;
-  align-items: flex-start;
+  align-items: center;
+  justify-content: flex-start;
   min-width: 0;
-  min-height: 56px;
-  padding: 6px;
-  gap: 4px;
+  min-height: 70px;
+  padding: 6px 4px;
+  gap: 2px;
+  border-radius: 10px;
+  border: 1.5px solid var(--border);
+  background: var(--surface);
+  color: var(--text);
   font: inherit;
-  text-align: left;
+  text-align: center;
 }
 
-.calendar-day[aria-pressed='true'] .calendar-dot {
-  background: #fff;
+.calendar-day:hover:not(:disabled):not(.calendar-day-outside) {
+  background: var(--ui-panel);
+  border-color: var(--ui-border);
 }
 
-.calendar-day[aria-current='date'] {
-  border-width: 2.5px;
+/* 選択中の日も中の達成リングの色がそのまま綺麗に見えるよう淡い背景＋強調枠にする */
+.calendar-day[aria-pressed='true'] {
+  background: var(--ui-fill);
+  border-color: var(--ui-line);
+  border-width: 2px;
+  color: var(--text);
   font-weight: 700;
 }
 
-.calendar-dot {
-  width: 8px;
-  height: 8px;
-  border-radius: 50%;
-  background: var(--ui-avatar);
+.calendar-day[aria-current='date'] {
+  border-color: var(--ui-avatar);
+  box-shadow: inset 0 0 0 1px var(--ui-avatar);
 }
 
+.calendar-day-outside {
+  border: 1px solid transparent;
+  background: transparent;
+  color: color-mix(in srgb, var(--ui-muted) 45%, #ffffff);
+  pointer-events: none;
+}
+
+/* 健康管理アプリ風の達成リング */
+.calendar-ring-wrap {
+  position: relative;
+  display: inline-grid;
+  place-items: center;
+  flex-shrink: 0;
+}
+
+.calendar-ring-svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+
+.calendar-ring-bg {
+  stroke: var(--ui-ring-track);
+  transition: fill 0.2s ease;
+}
+
+.calendar-ring-fill-none {
+  fill: transparent;
+}
+
+.calendar-ring-fill-partial {
+  fill: color-mix(in srgb, var(--ui-success-fill) 65%, #ffffff);
+}
+
+.calendar-ring-fill-full {
+  fill: var(--ui-success-fill);
+  stroke: color-mix(in srgb, var(--ui-success) 35%, var(--ui-ring-track));
+}
+
+.calendar-ring-fill-rich {
+  fill: var(--ui-success-rich);
+  stroke: var(--ui-success);
+}
+
+.calendar-ring-arc {
+  fill: none;
+  stroke: var(--ui-success);
+  stroke-linecap: round;
+  transition: stroke-dashoffset 0.25s ease;
+}
+
+.calendar-day-number {
+  position: relative;
+  z-index: 1;
+  font-size: 0.88rem;
+  font-weight: 600;
+  line-height: 1;
+}
+
+.calendar-day-count {
+  font-size: 0.7rem;
+  font-weight: 600;
+  color: var(--ui-success);
+  line-height: 1.1;
+}
+
+/* 下部の選択日詳細 */
 .calendar-details {
   margin-top: 16px;
 }
 
+.calendar-details-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+.calendar-summary-pill {
+  background: var(--ui-success-fill);
+  border-color: color-mix(in srgb, var(--ui-success) 40%, #ffffff);
+  color: var(--ui-success);
+}
+
 .calendar-message {
-  margin-bottom: 0;
+  margin: 0;
   color: var(--ui-muted);
-  font-size: 0.875rem;
+  font-size: 0.88rem;
 }
 
 .calendar-plans {
-  margin-bottom: 0;
-  padding-left: 20px;
-}
-
-/* 完了したタスク */
-.calendar-plan-completed {
-  color: var(--ui-muted);
-  text-decoration: line-through;
-}
-
-/* 予定ではなく締切でその日に出ているタスクの印 */
-.calendar-deadline-pill {
-  display: inline-block;
-  margin-left: 8px;
-  padding: 0 8px;
-  font-size: 0.75rem;
-}
-
-.calendar-error {
-  color: #b42318;
-  font-size: 0.875rem;
-  font-weight: 700;
-}
-
-@media (max-width: 700px) {
-  .calendar-day {
-    min-height: 40px;
-    padding: 4px;
-  }
-}
-/* 前月・翌月の日付は、枠はそのままに薄く出す（押せない）。
-   CalendarPage.css の末尾にこのルールを追加する */
-.calendar-day-outside {
-  border: 1.5px solid color-mix(in srgb, var(--ui-line) 30%, #fff);
-  border-radius: 6px;
-  background: #fff;
-  color: color-mix(in srgb, var(--ui-line) 40%, #fff);
-}
-/* 凡例と完了・未完了ドット用の追加ルール。
-   CalendarPage.css の末尾にこのまま追加する */
-
-/* 見出しの右に置く凡例 */
-.calendar-header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-}
-
-.calendar-legend {
-  display: flex;
-  gap: 16px;
+  display: grid;
+  gap: 10px;
   margin: 0;
   padding: 0;
   list-style: none;
-  font-size: 0.875rem;
 }
 
-.calendar-legend li {
+.calendar-plan-item {
   display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: var(--ui-panel);
+}
+
+.calendar-status-mark {
+  flex: 0 0 20px;
+  width: 20px;
+  height: 20px;
+  margin-top: 2px;
+  border-radius: 50%;
+  border: 1.5px solid var(--ui-border);
+  background: var(--surface);
+  display: grid;
+  place-content: center;
+  font-size: 0.75rem;
+  font-weight: 700;
+  color: #fff;
+}
+
+.calendar-status-mark.completed {
+  background: var(--ui-success);
+  border-color: var(--ui-success);
+}
+
+.calendar-plan-body {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.calendar-plan-line {
+  display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 6px;
+  gap: 6px 8px;
 }
 
-/* 完了・未完了でドットの色を分ける */
-.calendar-dot-completed {
-  background: #4caf50;
+.calendar-plan-title {
+  font-weight: 600;
 }
 
-.calendar-dot-pending {
-  background: #e53935;
-}
-
-/* 選択中の日でもドットの色は変えない（標準の「選択中は白」を上書きする） */
-.calendar-day[aria-pressed='true'] .calendar-dot {
-  background: var(--ui-avatar);
-}
-
-.calendar-day[aria-pressed='true'] .calendar-dot-completed {
-  background: #4caf50;
-}
-
-.calendar-day[aria-pressed='true'] .calendar-dot-pending {
-  background: #e53935;
-}
-
-/* 下のパネルでも、各タスクに完了・未完了の丸を付ける（標準の ・ は消して丸に置き換え） */
-.calendar-plans {
-  padding-left: 2px;
-  list-style: none;
-}
-
-.calendar-plans li {
-  position: relative;
-  padding-left: 18px;
-}
-
-.calendar-plans .calendar-dot {
-  position: absolute;
-  left: 2px;
-  top: 50%;
-  transform: translateY(-50%);
-}
-
-/* 完了した予定は下のパネルでも打ち消し＋グレーにする */
-.calendar-plan-completed {
+.calendar-plan-completed .calendar-plan-title {
   color: var(--ui-muted);
   text-decoration: line-through;
+  font-weight: 500;
+}
+
+.calendar-plan-description {
+  margin: 3px 0 0;
+  color: var(--ui-muted);
+  font-size: 0.82rem;
+  white-space: pre-wrap;
+}
+
+.calendar-deadline-pill {
+  padding: 1px 8px;
+  font-size: 0.74rem;
+}
+
+.calendar-achieved-pill {
+  padding: 1px 8px;
+  font-size: 0.74rem;
+  background: var(--ui-success-fill);
+  border-color: color-mix(in srgb, var(--ui-success) 40%, #ffffff);
+  color: var(--ui-success);
+}
+
+.calendar-error {
+  color: var(--ui-danger);
+  font-size: 0.875rem;
+  font-weight: 600;
+}
+
+@media (max-width: 720px) {
+  .calendar-card {
+    padding: 12px;
+  }
+
+  .calendar-grid {
+    gap: 4px;
+  }
+
+  .calendar-day {
+    min-height: 56px;
+    padding: 4px 2px;
+  }
+
+  .calendar-day .calendar-ring-wrap {
+    width: 32px !important;
+    height: 32px !important;
+  }
 }

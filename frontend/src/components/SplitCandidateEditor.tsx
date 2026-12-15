@@ -1,6 +1,9 @@
 import type { CandidateDraft } from '../lib/splitCandidates'
 import { areDraftsValid, newManualDraft } from '../lib/splitCandidates'
-import { TASK_TITLE_MAX_LENGTH } from '../lib/taskRepository'
+import {
+  TASK_DESCRIPTION_MAX_LENGTH,
+  TASK_TITLE_MAX_LENGTH,
+} from '../lib/taskRepository'
 import './SplitCandidateEditor.css'
 
 type SplitCandidateEditorProps = {
@@ -31,9 +34,14 @@ export default function SplitCandidateEditor({
   const valid = areDraftsValid(drafts)
   const canConfirm = !busy && valid && (allowEmpty || drafts.length > 0)
 
-  const updateTitle = (key: string, title: string) => {
+  const updateDraft = (
+    key: string,
+    patch: Partial<Pick<CandidateDraft, 'title' | 'description'>>,
+  ) => {
     onChange(
-      drafts.map((draft) => (draft.key === key ? { ...draft, title } : draft)),
+      drafts.map((draft) =>
+        draft.key === key ? { ...draft, ...patch } : draft,
+      ),
     )
   }
 
@@ -48,7 +56,7 @@ export default function SplitCandidateEditor({
         role={failureMessage ? 'alert' : undefined}
       >
         {failureMessage ??
-          'AIの分割案です。確定するまで保存されません。名前の変更・削除・追加ができます。'}
+          'AIの分割案です。名前や手順メモの調整・追加・削除をしてから確定できます。'}
       </p>
 
       {drafts.length > 0 && (
@@ -63,7 +71,7 @@ export default function SplitCandidateEditor({
                   placeholder="小タスクを入力"
                   aria-label={`小タスク${index + 1}の名前`}
                   onChange={(event) =>
-                    updateTitle(draft.key, event.target.value)
+                    updateDraft(draft.key, { title: event.target.value })
                   }
                 />
                 <button
@@ -78,9 +86,17 @@ export default function SplitCandidateEditor({
                   削除
                 </button>
               </div>
-              {draft.description && (
-                <p className="split-editor-description">{draft.description}</p>
-              )}
+              <textarea
+                className="ui-input split-editor-description-input"
+                rows={2}
+                value={draft.description}
+                maxLength={TASK_DESCRIPTION_MAX_LENGTH}
+                placeholder="手順やメモ（任意）"
+                aria-label={`小タスク${index + 1}の詳細説明`}
+                onChange={(event) =>
+                  updateDraft(draft.key, { description: event.target.value })
+                }
+              />
             </li>
           ))}
         </ol>
@@ -99,7 +115,7 @@ export default function SplitCandidateEditor({
           disabled={busy}
           onClick={() => onChange([...drafts, newManualDraft()])}
         >
-          小タスクを追加
+          ＋ 小タスクを追加
         </button>
         <span className="split-editor-spacer" />
         <button
