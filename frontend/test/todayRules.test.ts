@@ -1,6 +1,10 @@
 import { describe, expect, test } from 'bun:test'
 import './setup'
-import { isPraiseMilestone, selectTodayRows } from '../src/lib/todayRules'
+import {
+  isPraiseMilestone,
+  selectTodayRows,
+  summarizeTodayProgress,
+} from '../src/lib/todayRules'
 import type { Task } from '../src/types/task'
 
 const TODAY = '2026-12-02'
@@ -87,5 +91,39 @@ describe('isPraiseMilestone（PR #54 のルール）', () => {
   test('完了を取り消した場合・タスクが無い場合は節目ではない', () => {
     expect(isPraiseMilestone(2, 1, 6)).toBe(false)
     expect(isPraiseMilestone(0, 1, 0)).toBe(false)
+  })
+})
+
+describe('summarizeTodayProgress', () => {
+  test('子タスクの完了も全体の進捗件数と進捗率に反映する', () => {
+    const tasks = [
+      task({ id: 'p1', ...today }),
+      task({
+        id: 'c1',
+        parentId: 'p1',
+        sortOrder: 0,
+        completedAt: '2026-12-02T01:00:00.000Z',
+      }),
+      task({ id: 'c2', parentId: 'p1', sortOrder: 1 }),
+      task({
+        id: 'p2',
+        ...today,
+        completedAt: '2026-12-02T02:00:00.000Z',
+      }),
+    ]
+    const rows = selectTodayRows(tasks, TODAY)
+    expect(summarizeTodayProgress(rows)).toEqual({
+      completed: 2,
+      total: 4,
+      percent: 50,
+    })
+  })
+
+  test('タスクが0件のときは0%', () => {
+    expect(summarizeTodayProgress([])).toEqual({
+      completed: 0,
+      total: 0,
+      percent: 0,
+    })
   })
 })

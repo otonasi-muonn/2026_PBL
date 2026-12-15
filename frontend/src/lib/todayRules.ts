@@ -37,6 +37,31 @@ export function selectTodayRows(tasks: Task[], today: LocalDate): TodayRow[] {
 }
 
 /**
+ * 今日のタスク画面で進捗の対象になるすべてのタスク（各行のタスク＋親行の詳細内の子タスク）。
+ * selectTodayRows() は親が候補にいる子をトップ行に出さないため、同じタスクは重複しない。
+ */
+export function todayProgressTasks(rows: TodayRow[]): Task[] {
+  const result: Task[] = []
+  for (const row of rows) {
+    result.push(row.task, ...row.children)
+  }
+  return result
+}
+
+/** 子タスクの達成も含めた今日の全体の進捗件数と進捗率（0〜100） */
+export function summarizeTodayProgress(rows: TodayRow[]): {
+  completed: number
+  total: number
+  percent: number
+} {
+  const targets = todayProgressTasks(rows)
+  const total = targets.length
+  const completed = targets.filter((task) => task.completedAt !== null).length
+  const percent = total === 0 ? 0 : Math.round((completed / total) * 100)
+  return { completed, total, percent }
+}
+
+/**
  * 褒め言葉を出す節目か（PR #54 の今日のタスク画面のルールをそのまま関数にしたもの）。
  * 今日の進捗が 20% の区切りを越えたとき、または完了数が 5 の倍数を越えたとき。
  */

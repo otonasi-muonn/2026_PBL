@@ -1,8 +1,10 @@
-import type { PraiseRecord } from '../types/praise'
+import type { PraiseRecord, PraiseTone } from '../types/praise'
 import type { Task } from '../types/task'
+import { DEFAULT_PRAISE_TONE } from './api'
 import { onDataChanged } from './dataEvents'
 import { getParticipantId } from './participant'
 import { listPraiseRecords } from './praiseRepository'
+import { getPraiseTone } from './praiseTone'
 import { initializeAppData } from './startup'
 import { listTasks } from './taskRepository'
 
@@ -17,6 +19,7 @@ export type AppDataSnapshot = {
   /** 論理削除されていないタスク（親・子とも） */
   tasks: Task[]
   praiseRecords: PraiseRecord[]
+  praiseTone: PraiseTone
   participantId: string | null
   /** 読み込みに失敗したときの画面表示用メッセージ */
   errorMessage: string | null
@@ -27,6 +30,7 @@ export type AppDataSource = {
   initialize: () => Promise<void>
   loadTasks: () => Promise<Task[]>
   loadPraiseRecords: () => Promise<PraiseRecord[]>
+  loadPraiseTone?: () => Promise<PraiseTone>
   loadParticipantId: () => Promise<string | null>
   subscribeChanges: (listener: () => void) => () => void
 }
@@ -35,6 +39,7 @@ const defaultSource: AppDataSource = {
   initialize: initializeAppData,
   loadTasks: listTasks,
   loadPraiseRecords: listPraiseRecords,
+  loadPraiseTone: getPraiseTone,
   loadParticipantId: getParticipantId,
   subscribeChanges: onDataChanged,
 }
@@ -43,6 +48,7 @@ const INITIAL_SNAPSHOT: AppDataSnapshot = {
   status: 'loading',
   tasks: [],
   praiseRecords: [],
+  praiseTone: DEFAULT_PRAISE_TONE,
   participantId: null,
   errorMessage: null,
 }
@@ -65,16 +71,21 @@ export function createAppDataStore(source: AppDataSource = defaultSource) {
     try {
       initialization ??= source.initialize()
       await initialization
-      const [tasks, praiseRecords, participantId] = await Promise.all([
-        source.loadTasks(),
-        source.loadPraiseRecords(),
-        source.loadParticipantId(),
-      ])
+      const [tasks, praiseRecords, participantId, praiseTone] =
+        await Promise.all([
+          source.loadTasks(),
+          source.loadPraiseRecords(),
+          source.loadParticipantId(),
+          source.loadPraiseTone
+            ? source.loadPraiseTone()
+            : Promise.resolve(DEFAULT_PRAISE_TONE),
+        ])
       if (loadId !== latestLoad) return
       setSnapshot({
         status: 'ready',
         tasks,
         praiseRecords,
+        praiseTone,
         participantId,
         errorMessage: null,
       })

@@ -8,7 +8,11 @@ import {
   ratePraiseRecord,
   savePraiseRecord,
 } from '../src/lib/praiseRepository'
-import { generatePraiseForCompletedTask } from '../src/lib/praiseService'
+import {
+  generatePraiseForCompletedTask,
+  PRAISE_REGENERATE_COOLDOWN_MS,
+} from '../src/lib/praiseService'
+import { getPraiseTone, setPraiseTone } from '../src/lib/praiseTone'
 import {
   completeTask,
   createTask,
@@ -126,42 +130,142 @@ describe('褒め言葉の生成（generatePraiseForCompletedTask）', () => {
     ])
   })
 
-  test('完了の取り消し → 再完了では生成せず、記録も重複しない', async () => {
+  test('直後の完了取り消し → 再完了（連打）では生成せず、記録も重複しない', async () => {
     const task = await createTask({ title: 't' })
     const api = fakeFetch(okPraise)
-    await completeTask(task.id)
+    const t0 = at('2026-12-02T00:00:00Z')
+    await completeTask(task.id, { now: t0 })
     expect(
       await generatePraiseForCompletedTask({
         taskId: task.id,
         api: { fetch: api.fetch },
+        now: t0,
       }),
     ).not.toBeNull()
 
-    await reopenTask(task.id)
-    await completeTask(task.id)
+    const t1 = new Date(t0.getTime() + 5_000)
+    await reopenTask(task.id, { now: t1 })
+    await completeTask(task.id, { now: t1 })
     expect(
       await generatePraiseForCompletedTask({
         taskId: task.id,
         api: { fetch: api.fetch },
+        now: t1,
       }),
     ).toBeNull()
-    expect(api.calls).toHaveLength(1) // 再完了では API も呼ばない
+    expect(api.calls).toHaveLength(1) // クールダウン内の再完了では API も呼ばない
     expect(await listPraiseRecords()).toHaveLength(1)
   })
 
-  test('初回完了で褒めなかったタスクは、再完了でも褒めない（初回完了時のみ）', async () => {
+  test('初回完了で褒めなかったタスクを取り消して再完了したときは褒め言葉を生成できる', async () => {
     const task = await createTask({ title: 't' })
     await completeTask(task.id)
     await reopenTask(task.id)
     await completeTask(task.id)
     const api = fakeFetch(okPraise)
+    const record = await generatePraiseForCompletedTask({
+      taskId: task.id,
+      api: { fetch: api.fetch },
+    })
+    expect(record).not.toBeNull()
+    expect(api.calls).toHaveLength(1)
+    expect(await listPraiseRecords()).toHaveLength(1)
+  })
+
+  test('誤操作で取り消した後、クールダウン経過後に再完了したら褒め言葉を再生成して上書きする', async () => {
+    const task = await createTask({ title: 'レポート提出' })
+    const t0 = at('2026-12-02T00:00:00Z')
+    await completeTask(task.id, { now: t0 })
+    const firstApi = fakeFetch(() =>
+      Response.json({ message: '1回目の褒め言葉' }),
+    )
+    const first = await generatePraiseForCompletedTask({
+      taskId: task.id,
+      api: { fetch: firstApi.fetch },
+      now: t0,
+    })
+    expect(first?.message).toBe('1回目の褒め言葉')
+    await ratePraiseRecord(first!.id, 'good', { now: t0 })
+
+    const tReopen = new Date(t0.getTime() + 3_000)
+    await reopenTask(task.id, { now: tReopen })
+
+    const tLater = new Date(
+      t0.getTime() + PRAISE_REGENERATE_COOLDOWN_MS + 1_000,
+    )
+    await setPraiseTone('energetic', { now: tLater })
+    await completeTask(task.id, { now: tLater })
+    const secondApi = fakeFetch(() =>
+      Response.json({ message: '再生成の褒め言葉！' }),
+    )
+    const regenerated = await generatePraiseForCompletedTask({
+      taskId: task.id,
+      api: { fetch: secondApi.fetch },
+      now: tLater,
+    })
+    expect(regenerated).toMatchObject({
+      id: first!.id,
+      taskId: task.id,
+      tone: 'energetic',
+      message: '再生成の褒め言葉！',
+      rating: null,
+      ratedAt: null,
+    })
+    expect(await listPraiseRecords()).toHaveLength(1)
+  })
+
+  test('生成を待つ間に完了が取り消されたら保存しない', async () => {
+    const task = await createTask({ title: 't' })
+    await completeTask(task.id)
+    const slowCancel: FetchFunction = async () => {
+      await reopenTask(task.id)
+      return okPraise()
+    }
     expect(
       await generatePraiseForCompletedTask({
         taskId: task.id,
-        api: { fetch: api.fetch },
+        api: { fetch: slowCancel },
       }),
     ).toBeNull()
-    expect(api.calls).toHaveLength(0)
+    expect(await listPraiseRecords()).toHaveLength(0)
+  })
+
+  test('同じタスクの生成が同時に呼ばれても API は1回だけ呼び出す', async () => {
+    const task = await createTask({ title: '並行呼び出しテスト' })
+    await completeTask(task.id)
+    const api = fakeFetch(okPraise)
+    const [first, second] = await Promise.all([
+      generatePraiseForCompletedTask({
+        taskId: task.id,
+        api: { fetch: api.fetch },
+      }),
+      generatePraiseForCompletedTask({
+        taskId: task.id,
+        api: { fetch: api.fetch },
+      }),
+    ])
+    expect([first !== null, second !== null].filter(Boolean)).toHaveLength(1)
+    expect(api.calls).toHaveLength(1)
+    expect(await listPraiseRecords()).toHaveLength(1)
+  })
+
+  test('保存した褒め言葉の口調を取得し、生成時に既定の口調として使う', async () => {
+    expect(await getPraiseTone()).toBe('gentle')
+    await setPraiseTone('polite')
+    expect(await getPraiseTone()).toBe('polite')
+
+    const task = await createTask({ title: '資料整理' })
+    await completeTask(task.id)
+    const api = fakeFetch(okPraise)
+    const record = await generatePraiseForCompletedTask({
+      taskId: task.id,
+      api: { fetch: api.fetch },
+    })
+    expect(record?.tone).toBe('polite')
+    expect(api.calls[0]?.body).toEqual({
+      taskTitle: '資料整理',
+      tone: 'polite',
+    })
   })
 
   test('未完了のタスクでは生成しない', async () => {

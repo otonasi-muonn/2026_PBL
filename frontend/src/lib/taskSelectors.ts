@@ -1,11 +1,25 @@
-import type { LocalDate, Task } from '../types/task'
+import type { LocalDate, Task, TaskPriority } from '../types/task'
 import { isDateInRange } from './dateUtils'
 
 // 画面で使う抽出・並べ替えの純粋関数。データモデルには画面固有のルールを持たせず、ここにまとめる。
 
-/** 予定（開始日・終了日）が設定されているか */
-export function hasSchedule(task: Task): boolean {
-  return task.scheduledStartDate !== null && task.scheduledEndDate !== null
+/** 優先度の値。機能追加前に保存されたタスクは通常（normal）として扱う */
+export function priorityOf(task: Task): TaskPriority {
+  return task.priority ?? 'normal'
+}
+
+/** 優先度の並び順: 最優先（0）→ 通常（1）→ 最低（2） */
+function priorityRank(task: Task): number {
+  const priority = priorityOf(task)
+  return priority === 'highest' ? 0 : priority === 'lowest' ? 2 : 1
+}
+
+/** 締切が近い順（締切があるものを先にし、日付昇順。締切なしは後ろ） */
+function compareByDeadline(a: Task, b: Task): number {
+  if (a.deadlineDate === b.deadlineDate) return 0
+  if (a.deadlineDate === null) return 1
+  if (b.deadlineDate === null) return -1
+  return a.deadlineDate < b.deadlineDate ? -1 : 1
 }
 
 /** 予定期間がその日を含むか */
@@ -59,4 +73,18 @@ export function topLevelTasks(tasks: Task[]): Task[] {
 
 export function findTaskById(tasks: Task[], id: string): Task | undefined {
   return tasks.find((task) => task.id === id)
+}
+
+/**
+ * 今日のタスク・今週の予定・カレンダーの一覧での表示順:
+ * 未完了が上 → 優先度（最優先・通常・最低）→ 締切が近い順 → 元の並び順
+ */
+export function compareActiveTasks(a: Task, b: Task): number {
+  return (
+    Number(a.completedAt !== null) - Number(b.completedAt !== null) ||
+    priorityRank(a) - priorityRank(b) ||
+    compareByDeadline(a, b) ||
+    a.sortOrder - b.sortOrder ||
+    compareByCreation(a, b)
+  )
 }

@@ -11,7 +11,7 @@ import { getDb, runWriteTransaction } from './db'
 import { createId } from './id'
 import type { ClockOptions } from './taskRepository'
 
-// 褒め記録の読み書き。1 つのタスクにつき 1 件まで（初回完了のときだけ作る）。
+// 褒め記録の読み書き。1 つのタスクにつき 1 件（再生成時は同じタスクの記録を更新する）。
 
 /** 褒め言葉の最大文字数（バックエンドの API と同じ） */
 export const PRAISE_MESSAGE_MAX_LENGTH = 200
@@ -83,6 +83,51 @@ export async function savePraiseRecord(
   )
   if (result.created) emitDataChanged()
   return result
+}
+
+/**
+ * 現在完了している有効なタスクに対して褒め記録を新規保存または上書き更新する。
+ * API 応答待ちの間にタスクが削除されたり未完了へ戻されたりしていた場合は保存せず null を返す。
+ */
+export async function upsertPraiseRecordForCompletedTask(
+  input: NewPraiseRecordInput,
+  options: ClockOptions = {},
+): Promise<PraiseRecord | null> {
+  const message = input.message.trim()
+  if (message.length === 0 || message.length > PRAISE_MESSAGE_MAX_LENGTH) {
+    throw new DataOperationError(
+      'invalid',
+      `褒め言葉は1〜${PRAISE_MESSAGE_MAX_LENGTH}文字にしてください`,
+    )
+  }
+  const timestamp = nowIso(options.now)
+  const record = await runWriteTransaction(
+    ['tasks', 'praiseRecords'],
+    async (tx) => {
+      const task = await tx.objectStore('tasks').get(input.taskId)
+      if (!task || task.deletedAt !== null || task.completedAt === null) {
+        return null
+      }
+      const store = tx.objectStore('praiseRecords')
+      const existing = await store.index('byTaskId').get(input.taskId)
+      const next: PraiseRecord = {
+        id: existing?.id ?? createId(),
+        taskId: input.taskId,
+        taskTitleSnapshot: input.taskTitleSnapshot,
+        parentTitleSnapshot: input.parentTitleSnapshot,
+        tone: input.tone,
+        message,
+        source: input.source,
+        createdAt: timestamp,
+        rating: null,
+        ratedAt: null,
+      }
+      await store.put(next)
+      return next
+    },
+  )
+  if (record) emitDataChanged()
+  return record
 }
 
 /** 褒め言葉への評価を保存する（最後に選んだものを残す。null で評価を取り消す） */
