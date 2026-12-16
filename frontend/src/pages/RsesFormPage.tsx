@@ -1,6 +1,11 @@
-// 正式に採用する尺度・設問文・回答方式は未決定のため、画面確認用の仮の枠だけを置く。
-
 import { useState } from 'react'
+import { requestRsesScore } from '../lib/api'
+import { rsesFailureMessage } from '../lib/rses'
+import type {
+  RsesAnswerValue,
+  RsesScoreResultData,
+} from '../types/questionnaire'
+
 import './RsesFormPage.css'
 
 const QUESTIONS = [
@@ -15,61 +20,95 @@ const QUESTIONS = [
   'よく、私は落ちこぼれだと思ってしまう。',
   '私は、自分のことを前向きに考えている。',
 ]
-const ANSWER_OPTIONS = [
-  '強くそう思わない', // 強反: 1点
-  'そう思わない', // 反: 2点
-  'そう思う', // 賛: 3点
-  '強くそう思う', // 強賛: 4点
+
+const ANSWER_OPTIONS: { value: RsesAnswerValue; label: string }[] = [
+  { value: 'strongly_disagree', label: '強くそう思わない' },
+  { value: 'disagree', label: 'そう思わない' },
+  { value: 'agree', label: 'そう思う' },
+  { value: 'strongly_agree', label: '強くそう思う' },
 ]
 
 export default function RsesFormPage() {
-  const [answers, setAnswers] = useState<Record<number, string>>({})
-  const [status, setStatus] = useState<'answering' | 'completed' | 'skipped'>(
-    'answering',
+  // 設問番号（1〜10）をキーにして、API 仕様の英語の回答値を保持する
+  const [answers, setAnswers] = useState<Record<number, RsesAnswerValue>>({})
+  // 画面の状態（submitting を加えることで通信中のボタン連打を防ぐ）
+  const [status, setStatus] = useState<
+    'answering' | 'submitting' | 'completed' | 'skipped'
+  >('answering')
+  // 採点 API から返ってきた結果（未採点・失敗時は null）
+  const [scoreResult, setScoreResult] = useState<RsesScoreResultData | null>(
+    null,
   )
+  // 採点 API の呼び出しに失敗したときに画面へ出すメッセージ
+  const [errorMessage, setErrorMessage] = useState<string | null>(null)
+
   const answeredCount = Object.keys(answers).length
+  const isAllAnswered = answeredCount === QUESTIONS.length
+  const isSubmitting = status === 'submitting'
+
+  // 「回答を完了する」を押したときに採点 API を呼び出す
+  async function handleSubmit(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    if (!isAllAnswered || isSubmitting) return // 応答がすべて揃っていない、または通信中なら何もしない
+
+    setStatus('submitting') // 画面状態を「採点中」にする
+    setErrorMessage(null)
+
+    // 画面の { 1: 'agree', ... } を、API 仕様どおりの設問 1〜10 順の配列へ変換する
+    const orderedAnswers = Array.from(
+      { length: QUESTIONS.length },
+      (_, index) => answers[index + 1],
+    )
+
+    // バックエンドの採点APIを呼ぶ（失敗時は例外ではなく `ok: false` と理由が返る）
+    const result = await requestRsesScore(orderedAnswers)
+
+    if (result.ok) {
+      setScoreResult(result.score)
+      setStatus('completed')
+    } else {
+      setErrorMessage(rsesFailureMessage(result.reason))
+      setStatus('answering')
+    }
+  }
 
   return (
     <main className="page rses-page">
       <h1>アンケート（任意）</h1>
-      <p className="ui-note">
-        モック画面です。設問は画面確認用の仮の枠で、回答は保存・送信されず、採点や診断も行いません。
-      </p>
       <p>
         フロー図の構想では、初回に任意で回答し、約4週間後に同じアンケートへもう一度回答して、自分の変化を確認します（実施方法の詳細は未決定）。回答しなくてもアプリは利用できます。
       </p>
-      {status === 'answering' ? (
-        <form
-          onSubmit={(event) => {
-            event.preventDefault()
-            if (answeredCount === QUESTIONS.length) setStatus('completed')
-          }}
-        >
+      {status === 'answering' || status === 'submitting' ? ( // 回答中または採点中のときはフォームを表示する
+        <form onSubmit={handleSubmit}>
           {QUESTIONS.map((question, index) => {
             const questionNumber = index + 1
 
             return (
-              <fieldset key={questionNumber} className="ui-box rses-question">
+              <fieldset
+                key={questionNumber}
+                className="ui-box rses-question" // 画面状態が「採点中」のときは選択肢を無効化する
+                disabled={isSubmitting}
+              >
                 <legend className="rses-legend">
                   設問{questionNumber}. {question}
                 </legend>
                 <div className="rses-options">
                   {ANSWER_OPTIONS.map((option) => (
-                    <label key={option} className="ui-pill rses-option">
+                    <label key={option.value} className="ui-pill rses-option">
                       <input
                         type="radio"
                         className="rses-radio"
                         name={`rses-question-${questionNumber}`}
-                        value={option}
-                        checked={answers[questionNumber] === option}
+                        value={option.value}
+                        checked={answers[questionNumber] === option.value}
                         onChange={() =>
                           setAnswers((current) => ({
                             ...current,
-                            [questionNumber]: option,
+                            [questionNumber]: option.value,
                           }))
                         }
                       />
-                      {option}
+                      {option.label}
                     </label>
                   ))}
                 </div>
@@ -79,18 +118,27 @@ export default function RsesFormPage() {
           <p className="rses-progress" aria-live="polite">
             回答済み {answeredCount} / {QUESTIONS.length}
           </p>
+          {errorMessage && (
+            <p className="rses-error" role="alert">
+              {errorMessage}
+            </p>
+          )}
           <div className="rses-actions">
             <button
               type="submit"
               className="ui-button ui-button-strong"
-              disabled={answeredCount !== QUESTIONS.length}
+              disabled={!isAllAnswered || isSubmitting}
             >
-              回答を完了する
+              {isSubmitting ? '採点中...' : '回答を完了する'}
             </button>
             <button
               type="button"
               className="ui-button"
-              onClick={() => setStatus('skipped')}
+              disabled={isSubmitting}
+              onClick={() => {
+                setErrorMessage(null)
+                setStatus('skipped')
+              }}
             >
               スキップする
             </button>
@@ -109,11 +157,22 @@ export default function RsesFormPage() {
               ? '回答ありがとうございました'
               : 'アンケートをスキップしました'}
           </h2>
-          <p>
-            {status === 'completed'
-              ? '（モック）回答内容は保存・送信されず、採点も行っていません。'
-              : '回答しなくてもアプリは利用できます。'}
-          </p>
+          {status === 'completed' && scoreResult ? (
+            <div>
+              <p>
+                <strong>合計得点: {scoreResult.totalScore} 点</strong>
+                （10〜40点/高いほど自尊感情が高い傾向を示します）
+              </p>
+              <p className="ui-note">
+                各設問の得点: {scoreResult.itemScores.join(', ')}
+              </p>
+              <p className="ui-note">
+                ※現在は画面表示のみで、端末内への保存は未実装です。
+              </p>
+            </div>
+          ) : (
+            <p>回答しなくてもアプリは利用できます。</p>
+          )}
           <p>
             本来はこのあとタスク追加画面へ進む想定です。この画面からは移動しないため、サイドバーから各画面を開いてください。
           </p>
@@ -121,7 +180,11 @@ export default function RsesFormPage() {
             type="button"
             className="ui-button"
             onClick={() => {
-              if (status === 'completed') setAnswers({})
+              if (status === 'completed') {
+                setAnswers({})
+                setScoreResult(null)
+              }
+              setErrorMessage(null)
               setStatus('answering')
             }}
           >

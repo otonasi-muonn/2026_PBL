@@ -4,6 +4,10 @@ import {
   TASK_DESCRIPTION_MAX_LENGTH,
   TASK_TITLE_MAX_LENGTH,
 } from './taskRepository'
+import type {
+  RsesAnswerValue,
+  RsesScoreResultData,
+} from '../types/questionnaire'
 
 // バックエンド API（backend/docs/DESIGN.md）の呼び出し。
 // 利用者が AI 機能を明示的に使ったときだけ呼ぶ（タスクの保存では呼ばない）。
@@ -13,11 +17,19 @@ import {
 export const SPLIT_TIMEOUT_MS = 35_000
 /** 褒め言葉のタイムアウト */
 export const PRAISE_TIMEOUT_MS = 15_000
+/** RSESアンケート スコア計算のタイムアウト */
+export const RSES_TIMEOUT_MS = 10_000
 /** 口調を選ぶ画面が無いため、常にこの口調を使う */
 export const DEFAULT_PRAISE_TONE: PraiseTone = 'gentle'
 
 export const SPLIT_MIN_SUBTASKS = 2
 export const SPLIT_MAX_SUBTASKS = 5
+
+export const RSES_ITEM_COUNT = 10 // RSES-J の項目数
+export const RSES_ITEM_SCORE_MIN = 1 // RSES-J の項目の最小スコア
+export const RSES_ITEM_SCORE_MAX = 4 // RSES-J の項目の最大スコア
+export const RSES_TOTAL_SCORE_MIN = RSES_ITEM_COUNT * RSES_ITEM_SCORE_MIN // RSES-J の合計スコアの最小値(10)
+export const RSES_TOTAL_SCORE_MAX = RSES_ITEM_COUNT * RSES_ITEM_SCORE_MAX // RSES-J の合計スコアの最大値(40)
 
 /** API が使えないときに表示する褒め言葉（既存の今日のタスク画面と同じ内容） */
 export const FALLBACK_PRAISE_MESSAGES = [
@@ -52,6 +64,18 @@ export type SplitResult =
   | { ok: false; reason: SplitFailureReason }
 
 export type PraiseMessageResult = { message: string; source: PraiseSource }
+
+export type RsesFailureReason =
+  | 'invalid_input' // 回答が10件揃っていない（通信しない）
+  | 'rate_limited' // 429（短時間に送りすぎ）
+  | 'http_error' // 429 以外の 200 でない応答
+  | 'timeout'
+  | 'network_error'
+  | 'invalid_response' // 形式が仕様と違う
+
+export type RsesResult =
+  | { ok: true; score: RsesScoreResultData }
+  | { ok: false; reason: RsesFailureReason }
 
 const defaultFetch: FetchFunction = (url, init) => fetch(url, init)
 
@@ -200,4 +224,93 @@ export async function requestPraiseMessage(
     // タイムアウト・通信エラー・壊れた JSON はフォールバックする
   }
   return { message: pickFallbackPraise(options.random), source: 'fallback' }
+}
+
+// RSES-J の採点結果を取得するAPI
+
+/** /api/questionnaires/rses-j/score の応答を確かめる。仕様に合わなければ null */
+export function parseRsesScoreResponse(
+  data: unknown,
+): RsesScoreResultData | null {
+  if (typeof data !== 'object' || data === null) return null
+
+  const { itemScores, totalScore } = data as {
+    itemScores?: unknown
+    totalScore?: unknown
+  }
+
+  // 項目数（10件）と一致しなければ不正な応答
+  if (!Array.isArray(itemScores) || itemScores.length !== RSES_ITEM_COUNT) {
+    return null
+  }
+
+  let calculatedSum = 0
+  const validatedScores: number[] = []
+
+  for (const score of itemScores) {
+    // 各項目は 1〜4 の整数のみ有効
+    if (
+      typeof score !== 'number' ||
+      !Number.isInteger(score) ||
+      score < RSES_ITEM_SCORE_MIN ||
+      score > RSES_ITEM_SCORE_MAX
+    ) {
+      return null
+    }
+    validatedScores.push(score)
+    calculatedSum += score
+  }
+
+  // totalScore は 10〜40 の整数で、かつ itemScores の合計と一致する必要がある
+  if (
+    typeof totalScore !== 'number' ||
+    !Number.isInteger(totalScore) ||
+    totalScore < RSES_TOTAL_SCORE_MIN ||
+    totalScore > RSES_TOTAL_SCORE_MAX ||
+    totalScore !== calculatedSum
+  ) {
+    return null
+  }
+
+  return { itemScores: validatedScores, totalScore }
+}
+
+/** RSES-J の採点結果を取得する。失敗したら理由を返す（例外は投げない） */
+export async function requestRsesScore(
+  answers: RsesAnswerValue[],
+  options: ApiOptions = {},
+): Promise<RsesResult> {
+  // 10問揃っていない場合は通信せずに失敗とする
+  if (answers.length !== RSES_ITEM_COUNT) {
+    return { ok: false, reason: 'invalid_input' }
+  }
+
+  let response: Response
+  try {
+    response = await postJson(
+      '/api/questionnaires/rses-j/score',
+      { answers },
+      RSES_TIMEOUT_MS,
+      options,
+    )
+  } catch (error) {
+    return {
+      ok: false,
+      reason: isTimeoutError(error) ? 'timeout' : 'network_error',
+    }
+  }
+  if (response.status === 429) return { ok: false, reason: 'rate_limited' }
+  // 仕様では 200 だけが成功（201 などの 2xx も失敗として扱う）
+  if (response.status !== 200) return { ok: false, reason: 'http_error' }
+  try {
+    const score = parseRsesScoreResponse(await response.json())
+    return score
+      ? { ok: true, score }
+      : { ok: false, reason: 'invalid_response' }
+  } catch (error) {
+    return {
+      ok: false,
+      reason: isTimeoutError(error) ? 'timeout' : 'invalid_response',
+    }
+  }
 }
