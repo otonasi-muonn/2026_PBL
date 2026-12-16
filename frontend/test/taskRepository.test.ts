@@ -258,22 +258,77 @@ describe('完了と再開', () => {
     expect(types).toEqual(['completed', 'reopened', 'completed'])
   })
 
-  test('親の完了と子の完了は独立している', async () => {
+  test('親を完了すると未完了の子もすべて完了し、親の完了を取り消すと一括完了前の子の状態に戻す（以前から完了していた子の記録は維持する）', async () => {
+    const t0 = at('2026-12-01T09:00:00Z')
+    const t1 = at('2026-12-02T10:00:00Z')
+    const t2 = at('2026-12-02T11:00:00Z')
+    const { parent, children } = await createTaskWithChildren(
+      { title: '親' },
+      [
+        { title: '事前に完了していた子' },
+        { title: '未完了の子1' },
+        { title: '未完了の子2' },
+      ],
+      { now: t0 },
+    )
+    // 子0 を事前に完了させておく
+    await completeTask(children[0].id, { now: t0 })
+    const beforeActivitiesOfChild0 = (await listTaskActivities()).filter(
+      (a) => a.taskId === children[0].id,
+    )
+    expect(beforeActivitiesOfChild0).toHaveLength(1)
+
+    // 親を完了すると、未完了だった子1・子2も完了になり、子0の完了日時は変わらない
+    await completeTask(parent.id, { now: t1 })
+    const afterParentComplete = await listTasks()
+    expect(
+      afterParentComplete.find((t) => t.id === parent.id)?.completedAt,
+    ).toBe(t1.toISOString())
+    expect(
+      afterParentComplete.find((t) => t.id === children[0].id)?.completedAt,
+    ).toBe(t0.toISOString())
+    expect(
+      afterParentComplete.find((t) => t.id === children[1].id)?.completedAt,
+    ).toBe(t1.toISOString())
+    expect(
+      afterParentComplete.find((t) => t.id === children[2].id)?.completedAt,
+    ).toBe(t1.toISOString())
+
+    // 親の完了を取り消すと、一括完了された子1・子2だけ未完了に戻り、子0の完了日時と履歴は維持される
+    await reopenTask(parent.id, { now: t2 })
+    const afterParentReopen = await listTasks()
+    expect(
+      afterParentReopen.find((t) => t.id === parent.id)?.completedAt,
+    ).toBeNull()
+    expect(
+      afterParentReopen.find((t) => t.id === children[0].id)?.completedAt,
+    ).toBe(t0.toISOString())
+    expect(
+      afterParentReopen.find((t) => t.id === children[1].id)?.completedAt,
+    ).toBeNull()
+    expect(
+      afterParentReopen.find((t) => t.id === children[2].id)?.completedAt,
+    ).toBeNull()
+
+    const afterActivitiesOfChild0 = (await listTaskActivities()).filter(
+      (a) => a.taskId === children[0].id,
+    )
+    expect(afterActivitiesOfChild0).toEqual(beforeActivitiesOfChild0)
+  })
+
+  test('完了済みの親に属する子タスクを未完了に戻すと、親も未完了に戻る（他の完了済みの子は維持する）', async () => {
     const { parent, children } = await createTaskWithChildren({ title: '親' }, [
       { title: '子1' },
       { title: '子2' },
     ])
-    await completeTask(parent.id)
-    const afterParent = await listTasks()
+    await completeTask(parent.id, { now: at('2026-12-02T10:00:00Z') })
+    await reopenTask(children[1].id, { now: at('2026-12-02T10:05:00Z') })
+    const tasks = await listTasks()
+    expect(tasks.find((t) => t.id === parent.id)?.completedAt).toBeNull()
     expect(
-      afterParent.filter((t) => t.parentId === parent.id && t.completedAt),
-    ).toHaveLength(0)
-    await reopenTask(parent.id)
-    for (const child of children) await completeTask(child.id)
-    const afterChildren = await listTasks()
-    expect(
-      afterChildren.find((t) => t.id === parent.id)?.completedAt,
-    ).toBeNull()
+      tasks.find((t) => t.id === children[0].id)?.completedAt,
+    ).not.toBeNull()
+    expect(tasks.find((t) => t.id === children[1].id)?.completedAt).toBeNull()
   })
 
   test('削除済みのタスクは完了できない', async () => {

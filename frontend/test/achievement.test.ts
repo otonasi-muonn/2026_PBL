@@ -67,16 +67,20 @@ describe('summarizeDayAchievement（カレンダーの日別達成量）', () =>
       'unscheduled-done-on-10',
     ])
 
-    // 12/11: 期間予定（12/10〜12/12）の表示は維持するが、12/11当日の完了は0件
+    // 12/11: 期間予定（12/10〜12/12）の表示は維持するが、当日の達成は0件のため円サイズは0
     const dec11 = summarizeDayAchievement(tasks, '2026-12-11')
     expect(dec11.plannedCount).toBe(1)
     expect(dec11.completedCount).toBe(0)
+    expect(dec11.circleSizePx).toBe(0)
     expect(dec11.tasks.map((t) => t.id)).toEqual(['multiday-done-on-10'])
 
     // 12/12: 期間予定1件＋12/10予定で12/12に完了した1件が表示され、達成数は1件
     const dec12 = summarizeDayAchievement(tasks, '2026-12-12')
     expect(dec12.plannedCount).toBe(1)
     expect(dec12.completedCount).toBe(1)
+    expect(dec12.circleSizePx).toBeGreaterThan(0)
+    // 達成2件（12/10）の円面積は達成1件（12/12）の円面積より大きい
+    expect(dec10.circleSizePx).toBeGreaterThan(dec12.circleSizePx)
     expect(dec12.tasks.map((t) => t.id)).toEqual([
       'multiday-done-on-10',
       'planned-10-done-on-12',
@@ -89,12 +93,12 @@ describe('summarizeDayAchievement（カレンダーの日別達成量）', () =>
     expect(monthly.days[11].completedCount).toBe(dec12.completedCount)
   })
 
-  test('予定も達成もない日は 0 件・比率 0', () => {
+  test('予定も達成もない日は 0 件・円サイズ 0', () => {
     expect(summarizeDayAchievement([], '2026-12-10')).toEqual({
       tasks: [],
       plannedCount: 0,
       completedCount: 0,
-      ratio: 0,
+      circleSizePx: 0,
     })
   })
 })

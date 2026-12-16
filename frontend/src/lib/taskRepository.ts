@@ -454,7 +454,8 @@ function afterLatestActivity(
 
 /**
  * タスクを完了にする。完了済みなら何もしない（履歴も増やさない）。
- * 親と子の完了は独立している（親を完了しても子は変わらない）。
+ * 親タスクを完了にした場合は、所属する未完了の子タスクもすべて完了にし、
+ * 一括完了で変更した子の id を記録しておく（以前から完了していた子の完了日時・履歴は変更しない）。
  */
 export async function completeTask(
   id: string,
@@ -480,9 +481,34 @@ export async function completeTask(
       const history = await activities.index('byTaskId').getAll(id)
       const isFirstCompletion = !history.some((a) => a.type === 'completed')
       const occurredAt = afterLatestActivity(timestamp, history)
+
+      let cascadedChildIds: string[] | undefined
+      if (current.parentId === null) {
+        const children = await tasks.index('byParentId').getAll(id)
+        const uncompletedChildren = children.filter(
+          (child) => child.deletedAt === null && child.completedAt === null,
+        )
+        cascadedChildIds = uncompletedChildren.map((child) => child.id)
+        for (const child of uncompletedChildren) {
+          const childHistory = await activities
+            .index('byTaskId')
+            .getAll(child.id)
+          const childOccurredAt = afterLatestActivity(timestamp, childHistory)
+          await tasks.put({
+            ...child,
+            completedAt: childOccurredAt,
+            updatedAt: childOccurredAt,
+          })
+          await activities.add(
+            newActivity(child.id, 'completed', childOccurredAt),
+          )
+        }
+      }
+
       const next: Task = {
         ...current,
         completedAt: occurredAt,
+        ...(cascadedChildIds !== undefined ? { cascadedChildIds } : {}),
         updatedAt: occurredAt,
       }
       await tasks.put(next)
@@ -494,7 +520,12 @@ export async function completeTask(
   return result
 }
 
-/** 完了を取り消して未完了に戻す。未完了なら何もしない（履歴も増やさない） */
+/**
+ * 完了を取り消して未完了に戻す。未完了なら何もしない（履歴も増やさない）。
+ * - 親タスクの完了を取り消した場合は、一括完了時に連動して完了した子タスクのみ未完了に戻し、
+ *   以前から完了していた子タスクの記録は維持する。
+ * - 完了済みの親に属する子タスクを未完了に戻した場合は、親も未完了に戻す（他の子は維持する）。
+ */
 export async function reopenTask(
   id: string,
   options: ClockOptions = {},
@@ -512,17 +543,69 @@ export async function reopenTask(
           '削除されたタスクは未完了に戻せません',
         )
       }
-      if (current.completedAt === null) return { task: current, changed: false }
+      if (current.completedAt === null) {
+        return { task: current, changed: false }
+      }
       const activities = tx.objectStore('taskActivities')
       const history = await activities.index('byTaskId').getAll(id)
       const occurredAt = afterLatestActivity(timestamp, history)
+      const { cascadedChildIds, ...restCurrent } = current
       const next: Task = {
-        ...current,
+        ...restCurrent,
         completedAt: null,
         updatedAt: occurredAt,
       }
       await tasks.put(next)
       await activities.add(newActivity(id, 'reopened', occurredAt))
+
+      if (current.parentId === null) {
+        for (const childId of cascadedChildIds ?? []) {
+          const child = await tasks.get(childId)
+          if (
+            !child ||
+            child.parentId !== id ||
+            child.deletedAt !== null ||
+            child.completedAt === null
+          ) {
+            continue
+          }
+          const childHistory = await activities
+            .index('byTaskId')
+            .getAll(child.id)
+          const childOccurredAt = afterLatestActivity(timestamp, childHistory)
+          await tasks.put({
+            ...child,
+            completedAt: null,
+            updatedAt: childOccurredAt,
+          })
+          await activities.add(
+            newActivity(child.id, 'reopened', childOccurredAt),
+          )
+        }
+      } else {
+        const parent = await tasks.get(current.parentId)
+        if (
+          parent &&
+          parent.deletedAt === null &&
+          parent.completedAt !== null
+        ) {
+          const parentHistory = await activities
+            .index('byTaskId')
+            .getAll(parent.id)
+          const parentOccurredAt = afterLatestActivity(timestamp, parentHistory)
+          const nextParent: Task = {
+            ...parent,
+            completedAt: null,
+            updatedAt: parentOccurredAt,
+          }
+          delete nextParent.cascadedChildIds
+          await tasks.put(nextParent)
+          await activities.add(
+            newActivity(parent.id, 'reopened', parentOccurredAt),
+          )
+        }
+      }
+
       return { task: next, changed: true }
     },
   )

@@ -8,10 +8,7 @@ import {
   ratePraiseRecord,
   savePraiseRecord,
 } from '../src/lib/praiseRepository'
-import {
-  generatePraiseForCompletedTask,
-  PRAISE_REGENERATE_COOLDOWN_MS,
-} from '../src/lib/praiseService'
+import { generatePraiseForCompletedTask } from '../src/lib/praiseService'
 import { getPraiseTone, setPraiseTone } from '../src/lib/praiseTone'
 import {
   completeTask,
@@ -130,33 +127,6 @@ describe('褒め言葉の生成（generatePraiseForCompletedTask）', () => {
     ])
   })
 
-  test('直後の完了取り消し → 再完了（連打）では生成せず、記録も重複しない', async () => {
-    const task = await createTask({ title: 't' })
-    const api = fakeFetch(okPraise)
-    const t0 = at('2026-12-02T00:00:00Z')
-    await completeTask(task.id, { now: t0 })
-    expect(
-      await generatePraiseForCompletedTask({
-        taskId: task.id,
-        api: { fetch: api.fetch },
-        now: t0,
-      }),
-    ).not.toBeNull()
-
-    const t1 = new Date(t0.getTime() + 5_000)
-    await reopenTask(task.id, { now: t1 })
-    await completeTask(task.id, { now: t1 })
-    expect(
-      await generatePraiseForCompletedTask({
-        taskId: task.id,
-        api: { fetch: api.fetch },
-        now: t1,
-      }),
-    ).toBeNull()
-    expect(api.calls).toHaveLength(1) // クールダウン内の再完了では API も呼ばない
-    expect(await listPraiseRecords()).toHaveLength(1)
-  })
-
   test('初回完了で褒めなかったタスクを取り消して再完了したときは褒め言葉を生成できる', async () => {
     const task = await createTask({ title: 't' })
     await completeTask(task.id)
@@ -172,7 +142,7 @@ describe('褒め言葉の生成（generatePraiseForCompletedTask）', () => {
     expect(await listPraiseRecords()).toHaveLength(1)
   })
 
-  test('未評価のまま取り消した後、クールダウン経過後に再完了したら新しいIDで再生成し、古いIDへの評価は受け付けない', async () => {
+  test('未評価のまま取り消して直後に再完了してもクールダウン無しで新しいIDとして再生成し、古いIDへの評価は受け付けない', async () => {
     const task = await createTask({ title: 'レポート提出' })
     const t0 = at('2026-12-02T00:00:00Z')
     await completeTask(task.id, { now: t0 })
@@ -187,21 +157,17 @@ describe('褒め言葉の生成（generatePraiseForCompletedTask）', () => {
     expect(first?.message).toBe('1回目の褒め言葉')
     expect(first?.rating).toBeNull()
 
-    const tReopen = new Date(t0.getTime() + 3_000)
-    await reopenTask(task.id, { now: tReopen })
-
-    const tLater = new Date(
-      t0.getTime() + PRAISE_REGENERATE_COOLDOWN_MS + 1_000,
-    )
-    await setPraiseTone('energetic', { now: tLater })
-    await completeTask(task.id, { now: tLater })
+    const tImmediate = new Date(t0.getTime() + 1_000)
+    await reopenTask(task.id, { now: tImmediate })
+    await setPraiseTone('energetic', { now: tImmediate })
+    await completeTask(task.id, { now: tImmediate })
     const secondApi = fakeFetch(() =>
       Response.json({ message: '再生成の褒め言葉！' }),
     )
     const regenerated = await generatePraiseForCompletedTask({
       taskId: task.id,
       api: { fetch: secondApi.fetch },
-      now: tLater,
+      now: tImmediate,
     })
     expect(regenerated).not.toBeNull()
     expect(regenerated!.id).not.toBe(first!.id)
@@ -216,14 +182,14 @@ describe('褒め言葉の生成（generatePraiseForCompletedTask）', () => {
 
     // 置き換えられた古いメッセージIDに対する評価操作は新しいメッセージへ誤登録されない
     await expect(
-      ratePraiseRecord(first!.id, 'bad', { now: tLater }),
+      ratePraiseRecord(first!.id, 'bad', { now: tImmediate }),
     ).rejects.toMatchObject({ code: 'not_found' })
     const stored = await listPraiseRecords()
     expect(stored[0]?.id).toBe(regenerated!.id)
     expect(stored[0]?.rating).toBeNull()
   })
 
-  test('すでに評価済みの褒め言葉があるタスクは、クールダウン経過後に再完了しても上書きせず評価を保持する', async () => {
+  test('すでに評価済みの褒め言葉があるタスクは、再完了しても上書きせず評価を保持する', async () => {
     const task = await createTask({ title: '評価済みタスク' })
     const t0 = at('2026-12-02T00:00:00Z')
     await completeTask(task.id, { now: t0 })
@@ -237,9 +203,7 @@ describe('褒め言葉の生成（generatePraiseForCompletedTask）', () => {
     })
     await ratePraiseRecord(first!.id, 'good', { now: t0 })
 
-    const tLater = new Date(
-      t0.getTime() + PRAISE_REGENERATE_COOLDOWN_MS + 5_000,
-    )
+    const tLater = new Date(t0.getTime() + 2_000)
     await reopenTask(task.id, { now: tLater })
     await completeTask(task.id, { now: tLater })
     const secondApi = fakeFetch(() =>
@@ -272,9 +236,7 @@ describe('褒め言葉の生成（generatePraiseForCompletedTask）', () => {
       now: t0,
     })
 
-    const tLater = new Date(
-      t0.getTime() + PRAISE_REGENERATE_COOLDOWN_MS + 1_000,
-    )
+    const tLater = new Date(t0.getTime() + 1_000)
     await reopenTask(task.id, { now: tLater })
     await completeTask(task.id, { now: tLater })
     const raceFetch: FetchFunction = async () => {

@@ -1,23 +1,41 @@
 import type { LocalDate, Task } from '../types/task'
 import { childrenOf, findTaskById, tasksOnDate } from './taskSelectors'
 
-// 「今日のタスク」画面のルール。今日の一覧に親・子のどちらを並べるかは仕様が未確定のため、
-// データモデルには持たせず、この関数にまとめている（変えるときはここだけを直す）。
+// 「今日のタスク」画面の表示対象・進捗率配分・褒め言葉の節目ルール。
+
+const PROGRESS_EPSILON = 1e-9
 
 /** 今日のタスク画面の 1 行 */
 export type TodayRow = {
   task: Task
-  /** 子タスクの行なら、所属する親タスク（▼ の詳細に名前を表示する） */
+  /** 子タスクの行なら、所属する親タスク（詳細に名前を表示する） */
   parent: Task | null
-  /** 親タスクの行なら、その子タスク（▼ の詳細に並べる） */
+  /** 親タスクの行なら、その子タスク（一覧に並べる） */
   children: Task[]
 }
 
+export type TodayProgressSummary = {
+  /** 画面表示用の進捗率（0〜100 の整数） */
+  percent: number
+  /** 丸め前の進捗率（0〜100、節目判定で使う） */
+  rawPercent: number
+  /** 完了に達した親単位の数 */
+  completedUnits: number
+  /** 親単位の総数 */
+  totalUnits: number
+  /** 子タスクのうち完了している数 */
+  completedSubtasks: number
+  /** 子タスクの総数 */
+  totalSubtasks: number
+  /** 完了した実行単位（子がない親の完了＋子タスクの完了）の合計数 */
+  completedSteps: number
+}
+
 /**
- * 今日のタスク画面に並べる行を決める（暫定のルール）。
+ * 今日のタスク画面に並べる行を決める。
  * - 予定期間が今日を含むか、締切が今日のタスク（親・子とも）を候補にする
- * - 親も候補に入っている子は行にせず、親の ▼ の詳細の中にだけ表示する（同じタスクを二重に出さない）
- * - 親の行の詳細には、日付に関係なくその親のすべての子を並べる
+ * - 親も候補に入っている子はトップ行にせず、親の行の子リストにだけ出す（二重表示しない）
+ * - 親の行には、日付に関係なくその親のすべての子を並べる
  */
 export function selectTodayRows(tasks: Task[], today: LocalDate): TodayRow[] {
   const candidates = tasksOnDate(tasks, today)
@@ -37,8 +55,7 @@ export function selectTodayRows(tasks: Task[], today: LocalDate): TodayRow[] {
 }
 
 /**
- * 今日のタスク画面で進捗の対象になるすべてのタスク（各行のタスク＋親行の詳細内の子タスク）。
- * selectTodayRows() は親が候補にいる子をトップ行に出さないため、同じタスクは重複しない。
+ * 今日のタスク画面で進捗の対象になるすべてのタスク（各行のタスク＋親行の子タスク）。
  */
 export function todayProgressTasks(rows: TodayRow[]): Task[] {
   const result: Task[] = []
@@ -48,33 +65,97 @@ export function todayProgressTasks(rows: TodayRow[]): Task[] {
   return result
 }
 
-/** 子タスクの達成も含めた今日の全体の進捗件数と進捗率（0〜100） */
-export function summarizeTodayProgress(rows: TodayRow[]): {
-  completed: number
-  total: number
-  percent: number
-} {
-  const targets = todayProgressTasks(rows)
-  const total = targets.length
-  const completed = targets.filter((task) => task.completedAt !== null).length
-  const percent = total === 0 ? 0 : Math.round((completed / total) * 100)
-  return { completed, total, percent }
+/**
+ * 全体の進捗率を親タスク単位で均等配分し、子タスクがある親の割合は子タスク間で均等に分配する。
+ * 例: 親タスク2件（各50%）で一方に子タスク5件がある場合、その子1件の完了で全体進捗が10%上昇する。
+ */
+export function summarizeTodayProgress(rows: TodayRow[]): TodayProgressSummary {
+  const unitRatios: number[] = []
+  const standaloneChildGroups = new Map<string, Task[]>()
+  let completedSubtasks = 0
+  let totalSubtasks = 0
+  let completedSteps = 0
+
+  for (const row of rows) {
+    if (row.task.parentId === null) {
+      if (row.children.length === 0) {
+        const done = row.task.completedAt !== null ? 1 : 0
+        unitRatios.push(done)
+        completedSteps += done
+      } else {
+        const doneChildren = row.children.filter(
+          (child) => child.completedAt !== null,
+        ).length
+        totalSubtasks += row.children.length
+        completedSubtasks += doneChildren
+        completedSteps += doneChildren
+        const ratio =
+          row.task.completedAt !== null ? 1 : doneChildren / row.children.length
+        unitRatios.push(ratio)
+      }
+    } else {
+      const group = standaloneChildGroups.get(row.task.parentId) ?? []
+      group.push(row.task)
+      standaloneChildGroups.set(row.task.parentId, group)
+    }
+  }
+
+  for (const children of standaloneChildGroups.values()) {
+    const done = children.filter((child) => child.completedAt !== null).length
+    totalSubtasks += children.length
+    completedSubtasks += done
+    completedSteps += done
+    unitRatios.push(done / children.length)
+  }
+
+  const totalUnits = unitRatios.length
+  if (totalUnits === 0) {
+    return {
+      percent: 0,
+      rawPercent: 0,
+      completedUnits: 0,
+      totalUnits: 0,
+      completedSubtasks: 0,
+      totalSubtasks: 0,
+      completedSteps: 0,
+    }
+  }
+
+  const ratioSum = unitRatios.reduce((sum, r) => sum + r, 0)
+  const rawPercent = (ratioSum / totalUnits) * 100
+  const completedUnits = unitRatios.filter(
+    (r) => r >= 1 - PROGRESS_EPSILON,
+  ).length
+
+  return {
+    percent: Math.round(rawPercent),
+    rawPercent,
+    completedUnits,
+    totalUnits,
+    completedSubtasks,
+    totalSubtasks,
+    completedSteps,
+  }
 }
 
 /**
- * 褒め言葉を出す節目か（PR #54 の今日のタスク画面のルールをそのまま関数にしたもの）。
- * 今日の進捗が 20% の区切りを越えたとき、または完了数が 5 の倍数を越えたとき。
+ * 褒め言葉を出す節目か。
+ * 今日の進捗率が 20% の区切りを越えたとき、または完了ステップ数が 5 の倍数を越えたとき。
  */
-export function isPraiseMilestone(
-  completedBefore: number,
-  completedAfter: number,
-  total: number,
+export function isProgressPraiseMilestone(
+  before: { rawPercent: number; completedSteps: number },
+  after: { rawPercent: number; completedSteps: number },
 ): boolean {
-  if (total === 0 || completedAfter <= completedBefore) return false
-  const percentBefore = (completedBefore / total) * 100
-  const percentAfter = (completedAfter / total) * 100
+  if (
+    after.rawPercent <= before.rawPercent + PROGRESS_EPSILON &&
+    after.completedSteps <= before.completedSteps
+  ) {
+    return false
+  }
+  const bucketBefore = Math.floor((before.rawPercent + PROGRESS_EPSILON) / 20)
+  const bucketAfter = Math.floor((after.rawPercent + PROGRESS_EPSILON) / 20)
   return (
-    Math.floor(percentBefore / 20) !== Math.floor(percentAfter / 20) ||
-    Math.floor(completedBefore / 5) !== Math.floor(completedAfter / 5)
+    bucketAfter > bucketBefore ||
+    Math.floor(after.completedSteps / 5) > Math.floor(before.completedSteps / 5)
   )
 }

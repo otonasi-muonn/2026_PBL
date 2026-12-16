@@ -32,7 +32,7 @@ import {
 import { compareActiveTasks, priorityOf } from '../lib/taskSelectors'
 import type { TodayRow } from '../lib/todayRules'
 import {
-  isPraiseMilestone,
+  isProgressPraiseMilestone,
   selectTodayRows,
   summarizeTodayProgress,
   todayProgressTasks,
@@ -273,14 +273,8 @@ function TaskRow({
   const completedSubtaskCount = children.filter(
     (child) => child.completedAt !== null,
   ).length
-
-  // 分割・追加で小タスクが増えたら、結果が見えるよう自動で詳細を開く
-  const subtaskCount = children.length
-  const prevSubtaskCount = useRef(subtaskCount)
-  useEffect(() => {
-    if (subtaskCount > prevSubtaskCount.current) setExpanded(true)
-    prevSubtaskCount.current = subtaskCount
-  }, [subtaskCount])
+  const allSubtasksDone =
+    children.length > 0 && completedSubtaskCount === children.length
 
   return (
     <li
@@ -298,15 +292,6 @@ function TaskRow({
             aria-label={`「${task.title}」の完了状態を切り替える`}
           />
         </label>
-        <button
-          type="button"
-          className="today-expand"
-          aria-expanded={expanded}
-          aria-label={`「${task.title}」の詳細を${expanded ? '閉じる' : '開く'}`}
-          onClick={() => setExpanded((prev) => !prev)}
-        >
-          {expanded ? '▲' : '▼'}
-        </button>
         {isEditing && editingDraft ? (
           <form
             className="today-edit-form"
@@ -361,6 +346,11 @@ function TaskRow({
               >
                 {task.title}
               </span>
+              {parent && !expanded && (
+                <span className="today-parent-inline">
+                  親タスク: {parent.title}
+                </span>
+              )}
               {!expanded && task.description && (
                 <p className="today-description-preview">{task.description}</p>
               )}
@@ -374,7 +364,13 @@ function TaskRow({
                 <span className="ui-pill today-priority-pill-lo">最低</span>
               )}
               {children.length > 0 && (
-                <span className="ui-pill">
+                <span
+                  className={
+                    allSubtasksDone
+                      ? 'ui-pill today-subtask-pill-done'
+                      : 'ui-pill'
+                  }
+                >
                   小タスク {completedSubtaskCount}/{children.length}
                 </span>
               )}
@@ -386,7 +382,7 @@ function TaskRow({
             </div>
 
             <div className="today-actions today-row-actions">
-              {isParentRow && (
+              {isParentRow && children.length === 0 && (
                 <button
                   type="button"
                   className="ui-button ui-button-strong today-small-button"
@@ -399,28 +395,146 @@ function TaskRow({
               )}
               <button
                 type="button"
-                className="ui-button today-small-button"
-                aria-label={`「${task.title}」を編集`}
-                onClick={() => onEditStart(task)}
-              >
-                編集
-              </button>
-              <button
-                type="button"
-                className="ui-button today-small-button"
-                aria-label={`「${task.title}」を削除`}
+                className="ui-button today-small-button today-expand-button"
+                aria-expanded={expanded}
+                aria-label={`「${task.title}」の詳細を${expanded ? '閉じる' : '開く'}`}
                 onClick={() => {
-                  splitSeqRef.current += 1
-                  setSplit({ status: 'idle' })
-                  onDelete(task)
+                  setExpanded((prev) => {
+                    if (prev) setSubtaskEdit(null)
+                    return !prev
+                  })
                 }}
               >
-                削除
+                詳細 {expanded ? '▲' : '▼'}
               </button>
             </div>
           </>
         )}
       </div>
+
+      {displaySubtasks.length > 0 && (
+        <ul
+          className="today-subtasks"
+          aria-label={`「${task.title}」の小タスク`}
+        >
+          {displaySubtasks.map((subtask) => {
+            const subDone = subtask.completedAt !== null
+            return (
+              <li
+                key={subtask.id}
+                className={
+                  subDone ? 'today-subtask today-subtask-done' : 'today-subtask'
+                }
+              >
+                <label className="today-checkbox-hit">
+                  <input
+                    type="checkbox"
+                    className="today-checkbox today-subtask-checkbox"
+                    checked={subDone}
+                    onChange={(event) =>
+                      onToggle(subtask, event.currentTarget.checked)
+                    }
+                    aria-label={`「${subtask.title}」の完了状態を切り替える`}
+                  />
+                </label>
+
+                {subtaskEdit?.id === subtask.id ? (
+                  <form
+                    className="today-edit-form"
+                    onSubmit={(e) => {
+                      e.preventDefault()
+                      saveSubtaskEdit()
+                    }}
+                  >
+                    <input
+                      className="ui-input today-edit-input"
+                      value={subtaskEdit.title}
+                      maxLength={TASK_TITLE_MAX_LENGTH}
+                      onChange={(e) =>
+                        setSubtaskEdit({
+                          ...subtaskEdit,
+                          title: e.target.value,
+                        })
+                      }
+                      aria-label="小タスクのタイトル"
+                      autoFocus
+                    />
+                    <textarea
+                      className="ui-input today-edit-description"
+                      rows={2}
+                      value={subtaskEdit.description}
+                      maxLength={TASK_DESCRIPTION_MAX_LENGTH}
+                      onChange={(e) =>
+                        setSubtaskEdit({
+                          ...subtaskEdit,
+                          description: e.target.value,
+                        })
+                      }
+                      placeholder="手順やメモ（任意）"
+                      aria-label="小タスクの詳細説明"
+                    />
+                    <div className="today-actions">
+                      <button
+                        type="submit"
+                        className="ui-button ui-button-strong today-small-button"
+                        disabled={subtaskEdit.title.trim() === ''}
+                      >
+                        決定
+                      </button>
+                      <button
+                        type="button"
+                        className="ui-button today-small-button"
+                        onClick={() => setSubtaskEdit(null)}
+                      >
+                        キャンセル
+                      </button>
+                    </div>
+                  </form>
+                ) : (
+                  <>
+                    <div className="today-subtask-body">
+                      <span
+                        className={
+                          subDone ? 'today-title completed' : 'today-title'
+                        }
+                      >
+                        {subtask.title}
+                      </span>
+                      {subtask.description && (
+                        <p className="today-subtask-description">
+                          {subtask.description}
+                        </p>
+                      )}
+                    </div>
+                    {expanded && (
+                      <div className="today-actions today-subtask-actions">
+                        <button
+                          type="button"
+                          className="ui-button today-small-button"
+                          aria-label={`「${subtask.title}」を編集`}
+                          onClick={() => startSubtaskEdit(subtask)}
+                        >
+                          編集
+                        </button>
+                        <button
+                          type="button"
+                          className="ui-button today-small-button"
+                          aria-label={`「${subtask.title}」を削除`}
+                          onClick={() =>
+                            void runAndReport(() => softDeleteTask(subtask.id))
+                          }
+                        >
+                          削除
+                        </button>
+                      </div>
+                    )}
+                  </>
+                )}
+              </li>
+            )
+          })}
+        </ul>
+      )}
 
       {expanded && (
         <div className="today-detail">
@@ -467,20 +581,55 @@ function TaskRow({
             </span>
           </span>
 
-          {isParentRow && (
+          <div className="today-detail-manage">
+            {isParentRow && (
+              <>
+                <button
+                  type="button"
+                  className="ui-button ui-button-strong today-small-button"
+                  aria-label={`「${task.title}」をAI分割`}
+                  disabled={split.status !== 'idle'}
+                  onClick={() => void startSplit()}
+                >
+                  {split.status === 'loading' ? '分割中…' : 'AI分割'}
+                </button>
+                <button
+                  type="button"
+                  className="ui-button today-small-button"
+                  aria-label={`「${task.title}」に小タスクを手動で追加`}
+                  onClick={() =>
+                    setSubtaskAdd(
+                      (current) => current ?? { title: '', description: '' },
+                    )
+                  }
+                >
+                  ＋ 小タスクを追加
+                </button>
+              </>
+            )}
+            {!isEditing && (
+              <button
+                type="button"
+                className="ui-button today-small-button"
+                aria-label={`「${task.title}」を編集`}
+                onClick={() => onEditStart(task)}
+              >
+                タスクを編集
+              </button>
+            )}
             <button
               type="button"
-              className="ui-button today-small-button today-manual-add"
-              aria-label={`「${task.title}」に小タスクを手動で追加`}
-              onClick={() =>
-                setSubtaskAdd(
-                  (current) => current ?? { title: '', description: '' },
-                )
-              }
+              className="ui-button today-small-button"
+              aria-label={`「${task.title}」を削除`}
+              onClick={() => {
+                splitSeqRef.current += 1
+                setSplit({ status: 'idle' })
+                onDelete(task)
+              }}
             >
-              ＋ 手動で追加
+              削除
             </button>
-          )}
+          </div>
 
           {subtaskAdd !== null && (
             <form
@@ -548,119 +697,6 @@ function TaskRow({
               />
             </div>
           )}
-
-          {displaySubtasks.length > 0 && (
-            <ul className="today-subtasks">
-              {displaySubtasks.map((subtask) => (
-                <li key={subtask.id} className="today-subtask">
-                  <label className="today-checkbox-hit">
-                    <input
-                      type="checkbox"
-                      className="today-checkbox"
-                      checked={subtask.completedAt !== null}
-                      onChange={(event) =>
-                        onToggle(subtask, event.currentTarget.checked)
-                      }
-                      aria-label={`「${subtask.title}」の完了状態を切り替える`}
-                    />
-                  </label>
-
-                  {subtaskEdit?.id === subtask.id ? (
-                    <form
-                      className="today-edit-form"
-                      onSubmit={(e) => {
-                        e.preventDefault()
-                        saveSubtaskEdit()
-                      }}
-                    >
-                      <input
-                        className="ui-input today-edit-input"
-                        value={subtaskEdit.title}
-                        maxLength={TASK_TITLE_MAX_LENGTH}
-                        onChange={(e) =>
-                          setSubtaskEdit({
-                            ...subtaskEdit,
-                            title: e.target.value,
-                          })
-                        }
-                        aria-label="小タスクのタイトル"
-                        autoFocus
-                      />
-                      <textarea
-                        className="ui-input today-edit-description"
-                        rows={2}
-                        value={subtaskEdit.description}
-                        maxLength={TASK_DESCRIPTION_MAX_LENGTH}
-                        onChange={(e) =>
-                          setSubtaskEdit({
-                            ...subtaskEdit,
-                            description: e.target.value,
-                          })
-                        }
-                        placeholder="手順やメモ（任意）"
-                        aria-label="小タスクの詳細説明"
-                      />
-                      <div className="today-actions">
-                        <button
-                          type="submit"
-                          className="ui-button ui-button-strong today-small-button"
-                          disabled={subtaskEdit.title.trim() === ''}
-                        >
-                          決定
-                        </button>
-                        <button
-                          type="button"
-                          className="ui-button today-small-button"
-                          onClick={() => setSubtaskEdit(null)}
-                        >
-                          キャンセル
-                        </button>
-                      </div>
-                    </form>
-                  ) : (
-                    <>
-                      <div className="today-subtask-body">
-                        <span
-                          className={
-                            subtask.completedAt !== null
-                              ? 'today-title completed'
-                              : 'today-title'
-                          }
-                        >
-                          {subtask.title}
-                        </span>
-                        {subtask.description && (
-                          <p className="today-subtask-description">
-                            {subtask.description}
-                          </p>
-                        )}
-                      </div>
-                      <div className="today-actions today-subtask-actions">
-                        <button
-                          type="button"
-                          className="ui-button today-small-button"
-                          aria-label={`「${subtask.title}」を編集`}
-                          onClick={() => startSubtaskEdit(subtask)}
-                        >
-                          編集
-                        </button>
-                        <button
-                          type="button"
-                          className="ui-button today-small-button"
-                          aria-label={`「${subtask.title}」を削除`}
-                          onClick={() =>
-                            void runAndReport(() => softDeleteTask(subtask.id))
-                          }
-                        >
-                          削除
-                        </button>
-                      </div>
-                    </>
-                  )}
-                </li>
-              ))}
-            </ul>
-          )}
         </div>
       )}
     </li>
@@ -680,11 +716,13 @@ export default function TodayPage() {
   const displayRows = [...rows].sort((a, b) =>
     compareActiveTasks(a.task, b.task),
   )
-  // 子タスクの達成も含めて全体の進捗を計算する
+  // 親タスク単位で均等配分し、小タスクがある親は小タスク間で均等分配した進捗率を計算する
   const {
-    completed: completedCount,
-    total: totalCount,
     percent: progress,
+    completedUnits,
+    totalUnits,
+    completedSubtasks,
+    totalSubtasks,
   } = summarizeTodayProgress(rows)
 
   const praise = praiseQueue[0] ?? null
@@ -704,15 +742,18 @@ export default function TodayPage() {
       await reopenTask(task.id)
       return null
     }
+    const todayDate = todayLocalDate()
+    const beforeSummary = summarizeTodayProgress(
+      selectTodayRows(await listTasks(), todayDate),
+    )
     const result = await completeTask(task.id)
     if (!result.changed || result.task.completedAt === null) return null
-    const todayRows = selectTodayRows(await listTasks(), todayLocalDate())
-    const targets = todayProgressTasks(todayRows)
-    if (!targets.some((item) => item.id === task.id)) return null
-    const completedNow = targets.filter(
-      (item) => item.completedAt !== null,
-    ).length
-    return isPraiseMilestone(completedNow - 1, completedNow, targets.length)
+    const afterRows = selectTodayRows(await listTasks(), todayDate)
+    if (!todayProgressTasks(afterRows).some((item) => item.id === task.id)) {
+      return null
+    }
+    const afterSummary = summarizeTodayProgress(afterRows)
+    return isProgressPraiseMilestone(beforeSummary, afterSummary)
       ? result.task.completedAt
       : null
   }
@@ -838,7 +879,11 @@ export default function TodayPage() {
         <div className="today-progress-meta">
           <span className="today-progress-label">今日の積み重ね</span>
           <span className="today-progress-text">
-            {completedCount} / {totalCount} 件完了（{progress}%）
+            {totalUnits === 0
+              ? '0%'
+              : totalSubtasks > 0
+                ? `タスク ${completedUnits}/${totalUnits}（小タスク ${completedSubtasks}/${totalSubtasks}）・ ${progress}%`
+                : `${completedUnits} / ${totalUnits} 件完了（${progress}%）`}
           </span>
         </div>
         <div

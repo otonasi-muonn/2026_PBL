@@ -1,3 +1,4 @@
+import type { CSSProperties } from 'react'
 import { useState } from 'react'
 import { useAppData } from '../hooks/useAppData'
 import { useToday } from '../hooks/useToday'
@@ -16,84 +17,13 @@ import {
 } from '../lib/taskSelectors'
 import './CalendarPage.css'
 
-// カレンダー画面。各日の達成量はマイページと同じく「実際に完了した日」を基準として
-// 健康管理アプリのような円で可視化し、あわせて予定・締切がある日の予定表示も維持する。
+// カレンダー画面。当日の達成量（実完了日基準）に応じて面積が広がる半透明の円で
+// 積み重ねを穏やかに可視化する。予定のみの日には円を出さず、予定の確認機能は維持する。
 
 const WEEKDAYS = ['月', '火', '水', '木', '金', '土', '日']
-const RING_RADIUS = 15
-const RING_CIRCUMFERENCE = 2 * Math.PI * RING_RADIUS
 
 function formatDay(date: Date) {
   return `${date.getMonth() + 1}月${date.getDate()}日（${'日月火水木金土'[date.getDay()]}）`
-}
-
-type DayRingProps = {
-  day?: number
-  completedCount: number
-  hasPlan: boolean
-  ratio: number
-  size?: number
-}
-
-/** 日別の達成量に応じた円（予定のみの日は淡い輪、達成がある日は完了数に応じて円弧と塗りが満ちる） */
-function DayAchievementRing({
-  day,
-  completedCount,
-  hasPlan,
-  ratio,
-  size = 38,
-}: DayRingProps) {
-  const clamped = Math.min(Math.max(ratio, 0), 1)
-  const dashOffset = RING_CIRCUMFERENCE * (1 - clamped)
-  // 達成件数が多い日はリングと塗りにほんのり充実感を持たせる
-  const strokeWidth =
-    completedCount >= 4 ? 3.6 : completedCount >= 2 ? 3.1 : 2.6
-  const fillClass =
-    completedCount === 0
-      ? 'calendar-ring-fill-none'
-      : clamped >= 1
-        ? completedCount >= 4
-          ? 'calendar-ring-fill-rich'
-          : 'calendar-ring-fill-full'
-        : 'calendar-ring-fill-partial'
-  const showRing = hasPlan || completedCount > 0
-
-  return (
-    <span
-      className="calendar-ring-wrap"
-      style={{ width: size, height: size }}
-      aria-hidden={day === undefined ? 'true' : undefined}
-    >
-      {showRing && (
-        <svg
-          className="calendar-ring-svg"
-          viewBox="0 0 36 36"
-          aria-hidden="true"
-        >
-          <circle
-            className={`calendar-ring-bg ${fillClass}`}
-            cx="18"
-            cy="18"
-            r={RING_RADIUS}
-            strokeWidth={2.4}
-          />
-          {completedCount > 0 && (
-            <circle
-              className="calendar-ring-arc"
-              cx="18"
-              cy="18"
-              r={RING_RADIUS}
-              strokeWidth={strokeWidth}
-              strokeDasharray={RING_CIRCUMFERENCE}
-              strokeDashoffset={dashOffset}
-              transform="rotate(-90 18 18)"
-            />
-          )}
-        </svg>
-      )}
-      {day !== undefined && <span className="calendar-day-number">{day}</span>}
-    </span>
-  )
 }
 
 export default function CalendarPage() {
@@ -138,38 +68,23 @@ export default function CalendarPage() {
         <div>
           <h1>カレンダー</h1>
           <p className="page-lead">
-            日々の予定と達成の積み重ねが円で表示されます。日付を選ぶと内訳を確認できます。
+            達成した分だけ半透明の円が広がります。日付を選ぶとその日の予定と達成を確認できます。
           </p>
         </div>
-        <ul className="calendar-legend" aria-label="達成表示の凡例">
-          <li>
-            <DayAchievementRing
-              completedCount={0}
-              hasPlan={true}
-              ratio={0}
-              size={18}
-            />
+        <div className="calendar-legend" aria-label="達成表示の凡例">
+          <span className="calendar-legend-item">
+            <span className="calendar-legend-circles" aria-hidden="true">
+              <span className="calendar-legend-dot calendar-legend-dot-sm" />
+              <span className="calendar-legend-dot calendar-legend-dot-md" />
+              <span className="calendar-legend-dot calendar-legend-dot-lg" />
+            </span>
+            達成量に応じて円が拡大
+          </span>
+          <span className="calendar-legend-item">
+            <span className="calendar-legend-plan-bar" aria-hidden="true" />
             予定あり
-          </li>
-          <li>
-            <DayAchievementRing
-              completedCount={1}
-              hasPlan={true}
-              ratio={1 / 3}
-              size={18}
-            />
-            1〜2件達成
-          </li>
-          <li>
-            <DayAchievementRing
-              completedCount={3}
-              hasPlan={true}
-              ratio={1}
-              size={18}
-            />
-            3件以上達成
-          </li>
-        </ul>
+          </span>
+        </div>
       </header>
 
       {status === 'error' && (
@@ -233,6 +148,13 @@ export default function CalendarPage() {
             const statusText =
               statusParts.length === 0 ? '予定なし' : statusParts.join('・')
 
+            const circleStyle =
+              summary.circleSizePx > 0
+                ? ({
+                    '--circle-size': `${summary.circleSizePx}px`,
+                  } as CSSProperties)
+                : undefined
+
             return (
               <button
                 key={day}
@@ -243,21 +165,21 @@ export default function CalendarPage() {
                 aria-current={isToday ? 'date' : undefined}
                 onClick={() => setSelectedDay(day)}
               >
-                <DayAchievementRing
-                  day={day}
-                  completedCount={summary.completedCount}
-                  hasPlan={summary.plannedCount > 0}
-                  ratio={summary.ratio}
-                />
-                {summary.completedCount > 0 ? (
-                  <span className="calendar-day-count" aria-hidden="true">
-                    {summary.completedCount}件
-                  </span>
-                ) : summary.plannedCount > 0 ? (
-                  <span className="calendar-day-plan-count" aria-hidden="true">
-                    予定{summary.plannedCount}
-                  </span>
-                ) : null}
+                {summary.circleSizePx > 0 && (
+                  <span
+                    className="calendar-achievement-circle"
+                    style={circleStyle}
+                    aria-hidden="true"
+                  />
+                )}
+                <span className="calendar-day-number">{day}</span>
+                {summary.plannedCount > 0 && (
+                  <span
+                    className="calendar-day-plan-bar"
+                    title={`予定 ${summary.plannedCount}件`}
+                    aria-hidden="true"
+                  />
+                )}
               </button>
             )
           })}

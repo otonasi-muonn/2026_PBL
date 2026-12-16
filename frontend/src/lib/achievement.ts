@@ -7,12 +7,13 @@ import {
 } from './dateUtils'
 import { compareByCreation, isTaskOnDate, tasksOnDate } from './taskSelectors'
 
-// 達成量の集計（カレンダーの日別の円、およびマイページの週・月別の積み重ね表示で使う）。
+// 達成量の集計（カレンダーの日別の半透明円、およびマイページの週・月別の積み重ね表示で使う）。
 // カレンダー・マイページともに「実際に完了した日（completedAt のローカル日付）」を達成量の基準とし、
-// カレンダーでは予定・締切がある日の予定表示もあわせて維持する。
+// カレンダーでは予定・締切がある日の予定確認機能も維持する。
 
-/** 日別の達成リングが 1 周（100%）に満ちる完了件数の目安 */
-const DAILY_ACHIEVEMENT_RING_TARGET = 3
+/** 達成 1 件あたりの円の基準直径（px）。面積が達成数に比例するよう √件数 で広げる */
+const BASE_CIRCLE_DIAMETER_PX = 30
+const MAX_CIRCLE_DIAMETER_PX = 108
 
 export type DayAchievement = {
   /** その日の予定・締切タスクと、予定外だがその日に完了したタスク */
@@ -21,8 +22,8 @@ export type DayAchievement = {
   plannedCount: number
   /** その日に実際に完了したタスクの件数（マイページの日別達成数と同一） */
   completedCount: number
-  /** 達成リングの満ち具合 0〜1（completedCount が 0 のときは 0） */
-  ratio: number
+  /** 半透明の達成円の直径（px）。completedCount が 0 のときは 0（円を表示しない） */
+  circleSizePx: number
 }
 
 export type DailyCompletionPoint = {
@@ -51,6 +52,15 @@ export function isCompletedOnDate(task: Task, date: LocalDate): boolean {
   )
 }
 
+/** 当日の完了件数に応じた半透明円の直径（px）。面積が完了件数に比例するよう平方根で拡大し、0 件なら 0 を返す */
+export function achievementCircleSizePx(completedCount: number): number {
+  if (completedCount <= 0) return 0
+  return Math.min(
+    MAX_CIRCLE_DIAMETER_PX,
+    Math.round(BASE_CIRCLE_DIAMETER_PX * Math.sqrt(completedCount)),
+  )
+}
+
 /** カレンダーの 1 日ぶんの達成量（実完了日基準）と表示対象タスクを返す */
 export function summarizeDayAchievement(
   tasks: Task[],
@@ -66,10 +76,7 @@ export function summarizeDayAchievement(
     tasks: [...planned, ...extraCompleted],
     plannedCount: planned.length,
     completedCount,
-    ratio:
-      completedCount === 0
-        ? 0
-        : Math.min(1, completedCount / DAILY_ACHIEVEMENT_RING_TARGET),
+    circleSizePx: achievementCircleSizePx(completedCount),
   }
 }
 

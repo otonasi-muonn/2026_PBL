@@ -1,3 +1,4 @@
+import type { ChangeEvent } from 'react'
 import { useEffect, useState } from 'react'
 import { useAppData } from '../hooks/useAppData'
 import { useToday } from '../hooks/useToday'
@@ -26,6 +27,14 @@ import {
   requestStoragePersistence,
 } from '../lib/storagePersistence'
 import { purgeAllDeletedDataNow } from '../lib/taskRepository'
+import type { UserProfile } from '../lib/userProfile'
+import {
+  imageFileToAvatarDataUrl,
+  PRESET_AVATAR_OPTIONS,
+  resolveAvatarDisplay,
+  saveUserProfile,
+  USER_NAME_MAX_LENGTH,
+} from '../lib/userProfile'
 import type { PraiseRating, PraiseTone } from '../types/praise'
 import './MyPage.css'
 
@@ -76,6 +85,7 @@ export default function MyPage() {
     tasks,
     praiseRecords,
     praiseTone,
+    userProfile,
     participantId,
     errorMessage,
   } = useAppData()
@@ -86,6 +96,9 @@ export default function MyPage() {
     const d = localDateToDate(today)
     return new Date(d.getFullYear(), d.getMonth(), 1)
   })
+  const [profileDraft, setProfileDraft] = useState<UserProfile | null>(null)
+  const [savingProfile, setSavingProfile] = useState(false)
+  const [profileSaved, setProfileSaved] = useState(false)
   const [savingTone, setSavingTone] = useState(false)
   const [actionError, setActionError] = useState<string | null>(null)
   const [exportPreview, setExportPreview] = useState<ResearchExport | null>(
@@ -124,6 +137,41 @@ export default function MyPage() {
   )
   const activeSummary = period === 'week' ? weeklySummary : monthlySummary
   const chartScaleMax = Math.max(activeSummary.maxCount, 3)
+  const currentAvatar = resolveAvatarDisplay(profileDraft ?? userProfile)
+  const draftInitial =
+    [...(profileDraft?.name ?? userProfile.name).trim()][0] ?? 'サ'
+
+  const handleAvatarFileChange = async (
+    event: ChangeEvent<HTMLInputElement>,
+  ) => {
+    const file = event.target.files?.[0]
+    event.target.value = ''
+    if (!file || !profileDraft) return
+    setActionError(null)
+    try {
+      const dataUrl = await imageFileToAvatarDataUrl(file)
+      setProfileDraft((current) =>
+        current ? { ...current, icon: dataUrl } : current,
+      )
+    } catch (error) {
+      setActionError(toUserMessage(error))
+    }
+  }
+
+  const submitProfile = async () => {
+    if (!profileDraft || !profileDraft.name.trim() || savingProfile) return
+    setSavingProfile(true)
+    setActionError(null)
+    try {
+      await saveUserProfile(profileDraft)
+      setProfileDraft(null)
+      setProfileSaved(true)
+    } catch (error) {
+      setActionError(toUserMessage(error))
+    } finally {
+      setSavingProfile(false)
+    }
+  }
 
   const changeTone = async (tone: PraiseTone) => {
     if (tone === praiseTone || savingTone) return
@@ -198,7 +246,7 @@ export default function MyPage() {
       <header className="page-header">
         <h1>マイページ</h1>
         <p className="page-lead">
-          これまでの積み重ねの振り返りと、褒め言葉の口調の設定ができます。
+          これまでの積み重ねの振り返りや、プロフィール・褒め言葉の口調の設定ができます。
         </p>
       </header>
 
@@ -212,6 +260,165 @@ export default function MyPage() {
           {errorMessage}
         </p>
       )}
+
+      <section
+        className="ui-box my-page-section my-page-profile-section"
+        aria-labelledby="my-page-profile-heading"
+      >
+        {profileDraft === null ? (
+          <div className="my-page-profile-bar">
+            <div className="my-page-profile-summary">
+              <span className="my-page-avatar" aria-hidden="true">
+                {currentAvatar.kind === 'image' ? (
+                  <img
+                    src={currentAvatar.src}
+                    alt=""
+                    className="my-page-avatar-img"
+                  />
+                ) : (
+                  currentAvatar.text
+                )}
+              </span>
+              <div className="my-page-profile-meta">
+                <h2
+                  id="my-page-profile-heading"
+                  className="my-page-profile-name"
+                >
+                  {userProfile.name}
+                </h2>
+                {profileSaved && (
+                  <span className="my-page-profile-saved" aria-live="polite">
+                    プロフィールを更新しました
+                  </span>
+                )}
+              </div>
+            </div>
+            <button
+              type="button"
+              className="ui-button"
+              onClick={() => {
+                setActionError(null)
+                setProfileSaved(false)
+                setProfileDraft(userProfile)
+              }}
+            >
+              プロフィールを変更
+            </button>
+          </div>
+        ) : (
+          <form
+            className="my-page-profile-form"
+            onSubmit={(event) => {
+              event.preventDefault()
+              void submitProfile()
+            }}
+          >
+            <div className="my-page-profile-form-header">
+              <span
+                className="my-page-avatar my-page-avatar-lg"
+                aria-hidden="true"
+              >
+                {currentAvatar.kind === 'image' ? (
+                  <img
+                    src={currentAvatar.src}
+                    alt=""
+                    className="my-page-avatar-img"
+                  />
+                ) : (
+                  currentAvatar.text
+                )}
+              </span>
+              <label className="my-page-profile-field">
+                <span
+                  id="my-page-profile-heading"
+                  className="my-page-profile-label"
+                >
+                  ユーザー名
+                </span>
+                <input
+                  type="text"
+                  className="ui-input my-page-profile-input"
+                  value={profileDraft.name}
+                  maxLength={USER_NAME_MAX_LENGTH}
+                  placeholder="表示する名前を入力"
+                  onChange={(event) =>
+                    setProfileDraft({
+                      ...profileDraft,
+                      name: event.target.value,
+                    })
+                  }
+                  autoFocus
+                />
+              </label>
+            </div>
+
+            <div className="my-page-avatar-picker">
+              <span className="my-page-profile-label">
+                プロフィールアイコン
+              </span>
+              <div
+                className="my-page-avatar-options"
+                role="group"
+                aria-label="プロフィールアイコンの選択"
+              >
+                {PRESET_AVATAR_OPTIONS.map((option) => {
+                  const selected = profileDraft.icon === option.id
+                  return (
+                    <button
+                      key={option.id}
+                      type="button"
+                      className="ui-button my-page-avatar-choice"
+                      aria-pressed={selected}
+                      aria-label={`アイコン: ${option.label}`}
+                      title={option.label}
+                      onClick={() =>
+                        setProfileDraft({ ...profileDraft, icon: option.id })
+                      }
+                    >
+                      <span
+                        className="my-page-avatar-choice-icon"
+                        aria-hidden="true"
+                      >
+                        {option.id === 'initial' ? draftInitial : option.symbol}
+                      </span>
+                      <span className="my-page-avatar-choice-text">
+                        {option.label}
+                      </span>
+                    </button>
+                  )
+                })}
+                <label className="ui-button my-page-avatar-upload">
+                  <input
+                    type="file"
+                    accept="image/*"
+                    className="my-page-file-input"
+                    onChange={(event) => void handleAvatarFileChange(event)}
+                  />
+                  画像を選ぶ
+                </label>
+              </div>
+            </div>
+
+            <div className="my-page-actions">
+              <button
+                type="submit"
+                className="ui-button ui-button-strong"
+                disabled={!profileDraft.name.trim() || savingProfile}
+              >
+                保存
+              </button>
+              <button
+                type="button"
+                className="ui-button"
+                disabled={savingProfile}
+                onClick={() => setProfileDraft(null)}
+              >
+                キャンセル
+              </button>
+            </div>
+          </form>
+        )}
+      </section>
 
       <section
         className="ui-box my-page-section"
@@ -303,6 +510,8 @@ export default function MyPage() {
                 point.completedCount,
                 chartScaleMax,
               )
+              const [monthDay, weekdayPart] = point.label.split('(')
+              const weekday = weekdayPart?.replace(')', '') ?? ''
               return (
                 <li
                   key={point.date}
@@ -325,7 +534,12 @@ export default function MyPage() {
                       <span className="my-page-bar-rest" />
                     )}
                   </div>
-                  <span className="my-page-bar-label">{point.label}</span>
+                  <span className="my-page-bar-label">
+                    <span>{monthDay}</span>
+                    {weekday && (
+                      <span className="my-page-bar-weekday">{weekday}</span>
+                    )}
+                  </span>
                 </li>
               )
             })}

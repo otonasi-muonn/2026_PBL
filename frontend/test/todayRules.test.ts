@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test'
 import './setup'
 import {
-  isPraiseMilestone,
+  isProgressPraiseMilestone,
   selectTodayRows,
   summarizeTodayProgress,
 } from '../src/lib/todayRules'
@@ -76,26 +76,86 @@ describe('selectTodayRows', () => {
   })
 })
 
-describe('isPraiseMilestone（PR #54 のルール）', () => {
-  test('進捗が 20% の区切りを越えたら節目', () => {
-    expect(isPraiseMilestone(0, 1, 6)).toBe(false) // 0% → 16.7%
-    expect(isPraiseMilestone(1, 2, 6)).toBe(true) // 16.7% → 33.3%
-    expect(isPraiseMilestone(5, 6, 6)).toBe(true) // 83.3% → 100%
+describe('isProgressPraiseMilestone', () => {
+  test('進捗率が 20% の区切りを越えたら節目', () => {
+    expect(
+      isProgressPraiseMilestone(
+        { rawPercent: 0, completedSteps: 0 },
+        { rawPercent: 10, completedSteps: 1 },
+      ),
+    ).toBe(false)
+    expect(
+      isProgressPraiseMilestone(
+        { rawPercent: 10, completedSteps: 1 },
+        { rawPercent: 20, completedSteps: 2 },
+      ),
+    ).toBe(true)
+    expect(
+      isProgressPraiseMilestone(
+        { rawPercent: 80, completedSteps: 4 },
+        { rawPercent: 100, completedSteps: 5 },
+      ),
+    ).toBe(true)
   })
 
-  test('完了数が 5 の倍数を越えたら節目', () => {
-    expect(isPraiseMilestone(4, 5, 100)).toBe(true)
-    expect(isPraiseMilestone(5, 6, 100)).toBe(false)
+  test('完了ステップ数が 5 の倍数を越えたら節目', () => {
+    expect(
+      isProgressPraiseMilestone(
+        { rawPercent: 8, completedSteps: 4 },
+        { rawPercent: 10, completedSteps: 5 },
+      ),
+    ).toBe(true)
+    expect(
+      isProgressPraiseMilestone(
+        { rawPercent: 10, completedSteps: 5 },
+        { rawPercent: 12, completedSteps: 6 },
+      ),
+    ).toBe(false)
   })
 
-  test('完了を取り消した場合・タスクが無い場合は節目ではない', () => {
-    expect(isPraiseMilestone(2, 1, 6)).toBe(false)
-    expect(isPraiseMilestone(0, 1, 0)).toBe(false)
+  test('完了を取り消した場合・変化がない場合は節目ではない', () => {
+    expect(
+      isProgressPraiseMilestone(
+        { rawPercent: 30, completedSteps: 2 },
+        { rawPercent: 10, completedSteps: 1 },
+      ),
+    ).toBe(false)
+    expect(
+      isProgressPraiseMilestone(
+        { rawPercent: 0, completedSteps: 0 },
+        { rawPercent: 0, completedSteps: 0 },
+      ),
+    ).toBe(false)
   })
 })
 
 describe('summarizeTodayProgress', () => {
-  test('子タスクの完了も全体の進捗件数と進捗率に反映する', () => {
+  test('親タスク単位で均等配分し、子タスクがある親の割合は子タスク間で均等分配する（親2件・一方に子5件なら子1件完了で10%）', () => {
+    const children = Array.from({ length: 5 }, (_, index) =>
+      task({
+        id: `c${index + 1}`,
+        parentId: 'p2',
+        sortOrder: index,
+        completedAt: index === 0 ? '2026-12-02T01:00:00.000Z' : null,
+      }),
+    )
+    const tasks = [
+      task({ id: 'p1', ...today }),
+      task({ id: 'p2', ...today }),
+      ...children,
+    ]
+    const rows = selectTodayRows(tasks, TODAY)
+    const summary = summarizeTodayProgress(rows)
+    expect(summary.percent).toBe(10)
+    expect(summary.rawPercent).toBeCloseTo(10, 5)
+    expect(summary.totalUnits).toBe(2)
+    expect(summary.completedUnits).toBe(0)
+    expect(summary.completedSubtasks).toBe(1)
+    expect(summary.totalSubtasks).toBe(5)
+    expect(summary.completedSteps).toBe(1)
+  })
+
+  test('子を持たない親の完了と子を持つ親の部分完了を合算する', () => {
     const tasks = [
       task({ id: 'p1', ...today }),
       task({
@@ -112,18 +172,26 @@ describe('summarizeTodayProgress', () => {
       }),
     ]
     const rows = selectTodayRows(tasks, TODAY)
-    expect(summarizeTodayProgress(rows)).toEqual({
-      completed: 2,
-      total: 4,
-      percent: 50,
+    // p1 = 50% * (1/2) = 25%, p2 = 50% * 1 = 50% -> 合計 75%
+    expect(summarizeTodayProgress(rows)).toMatchObject({
+      percent: 75,
+      totalUnits: 2,
+      completedUnits: 1,
+      completedSubtasks: 1,
+      totalSubtasks: 2,
+      completedSteps: 2,
     })
   })
 
   test('タスクが0件のときは0%', () => {
     expect(summarizeTodayProgress([])).toEqual({
-      completed: 0,
-      total: 0,
       percent: 0,
+      rawPercent: 0,
+      completedUnits: 0,
+      totalUnits: 0,
+      completedSubtasks: 0,
+      totalSubtasks: 0,
+      completedSteps: 0,
     })
   })
 })

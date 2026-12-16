@@ -7,6 +7,8 @@ import { listPraiseRecords } from './praiseRepository'
 import { getPraiseTone } from './praiseTone'
 import { initializeAppData } from './startup'
 import { listTasks } from './taskRepository'
+import type { UserProfile } from './userProfile'
+import { DEFAULT_USER_PROFILE, getUserProfile } from './userProfile'
 
 // 画面に渡すデータのストア。データの原本は IndexedDB で、ここは読み出した結果を持つだけ。
 // リポジトリが変更を通知（lib/dataEvents.ts）するたびに IndexedDB から読み直し、
@@ -20,6 +22,7 @@ export type AppDataSnapshot = {
   tasks: Task[]
   praiseRecords: PraiseRecord[]
   praiseTone: PraiseTone
+  userProfile: UserProfile
   participantId: string | null
   /** 読み込みに失敗したときの画面表示用メッセージ */
   errorMessage: string | null
@@ -31,6 +34,7 @@ export type AppDataSource = {
   loadTasks: () => Promise<Task[]>
   loadPraiseRecords: () => Promise<PraiseRecord[]>
   loadPraiseTone?: () => Promise<PraiseTone>
+  loadUserProfile?: () => Promise<UserProfile>
   loadParticipantId: () => Promise<string | null>
   subscribeChanges: (listener: () => void) => () => void
 }
@@ -40,6 +44,7 @@ const defaultSource: AppDataSource = {
   loadTasks: listTasks,
   loadPraiseRecords: listPraiseRecords,
   loadPraiseTone: getPraiseTone,
+  loadUserProfile: getUserProfile,
   loadParticipantId: getParticipantId,
   subscribeChanges: onDataChanged,
 }
@@ -49,6 +54,7 @@ const INITIAL_SNAPSHOT: AppDataSnapshot = {
   tasks: [],
   praiseRecords: [],
   praiseTone: DEFAULT_PRAISE_TONE,
+  userProfile: DEFAULT_USER_PROFILE,
   participantId: null,
   errorMessage: null,
 }
@@ -71,7 +77,7 @@ export function createAppDataStore(source: AppDataSource = defaultSource) {
     try {
       initialization ??= source.initialize()
       await initialization
-      const [tasks, praiseRecords, participantId, praiseTone] =
+      const [tasks, praiseRecords, participantId, praiseTone, userProfile] =
         await Promise.all([
           source.loadTasks(),
           source.loadPraiseRecords(),
@@ -79,6 +85,9 @@ export function createAppDataStore(source: AppDataSource = defaultSource) {
           source.loadPraiseTone
             ? source.loadPraiseTone()
             : Promise.resolve(DEFAULT_PRAISE_TONE),
+          source.loadUserProfile
+            ? source.loadUserProfile()
+            : Promise.resolve(DEFAULT_USER_PROFILE),
         ])
       if (loadId !== latestLoad) return
       setSnapshot({
@@ -86,6 +95,7 @@ export function createAppDataStore(source: AppDataSource = defaultSource) {
         tasks,
         praiseRecords,
         praiseTone,
+        userProfile,
         participantId,
         errorMessage: null,
       })

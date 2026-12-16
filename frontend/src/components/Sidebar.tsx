@@ -1,3 +1,5 @@
+import { useAppData } from '../hooks/useAppData'
+import { resolveAvatarDisplay } from '../lib/userProfile'
 import type { Page } from '../types'
 
 type SidebarProps = {
@@ -13,6 +15,8 @@ const MAIN_MENU_ITEMS: { page: Page; label: string }[] = [
 ]
 
 export default function Sidebar({ currentPage, onNavigate }: SidebarProps) {
+  const { userProfile } = useAppData()
+  const avatar = resolveAvatarDisplay(userProfile)
   const isMyPage = currentPage === 'me'
   return (
     <aside className="sidebar">
@@ -24,9 +28,13 @@ export default function Sidebar({ currentPage, onNavigate }: SidebarProps) {
         onClick={() => onNavigate('me')}
       >
         <span className="sidebar-avatar" aria-hidden="true">
-          サ
+          {avatar.kind === 'image' ? (
+            <img src={avatar.src} alt="" className="sidebar-avatar-img" />
+          ) : (
+            avatar.text
+          )}
         </span>
-        <span className="sidebar-username">サンプルユーザー</span>
+        <span className="sidebar-username">{userProfile.name}</span>
       </button>
 
       <nav className="sidebar-nav" aria-label="メインメニュー">
