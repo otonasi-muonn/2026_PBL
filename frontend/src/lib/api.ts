@@ -17,11 +17,19 @@ import type {
 export const SPLIT_TIMEOUT_MS = 35_000
 /** 褒め言葉のタイムアウト */
 export const PRAISE_TIMEOUT_MS = 15_000
+/** RSESアンケート スコア計算のタイムアウト */
+export const RSES_TIMEOUT_MS = 10_000
 /** 口調を選ぶ画面が無いため、常にこの口調を使う */
 export const DEFAULT_PRAISE_TONE: PraiseTone = 'gentle'
 
 export const SPLIT_MIN_SUBTASKS = 2
 export const SPLIT_MAX_SUBTASKS = 5
+
+export const RSES_ITEM_COUNT = 10 // RSES-J の項目数
+export const RSES_ITEM_SCORE_MIN = 1 // RSES-J の項目の最小スコア
+export const RSES_ITEM_SCORE_MAX = 4 // RSES-J の項目の最大スコア
+export const RSES_TOTAL_SCORE_MIN = RSES_ITEM_COUNT * RSES_ITEM_SCORE_MIN // RSES-J の合計スコアの最小値(10)
+export const RSES_TOTAL_SCORE_MAX = RSES_ITEM_COUNT * RSES_ITEM_SCORE_MAX // RSES-J の合計スコアの最大値(40)
 
 /** API が使えないときに表示する褒め言葉（既存の今日のタスク画面と同じ内容） */
 export const FALLBACK_PRAISE_MESSAGES = [
@@ -207,12 +215,6 @@ export async function requestPraiseMessage(
 }
 
 // RSES-J の採点結果を取得するAPI
-export const RSES_ITEM_COUNT = 10 // RSES-J の項目数
-export const RSES_ITEM_SCORE_MIN = 1 // RSES-J の項目の最小スコア
-export const RSES_ITEM_SCORE_MAX = 4 // RSES-J の項目の最大スコア
-export const RSES_TOTAL_SCORE_MIN = RSES_ITEM_COUNT * RSES_ITEM_SCORE_MIN // RSES-J の合計スコアの最小値(10)
-export const RSES_TOTAL_SCORE_MAX = RSES_ITEM_COUNT * RSES_ITEM_SCORE_MAX // RSES-J の合計スコアの最大値(40)
-export const RSES_TIMEOUT_MS = 10_000 // RSES-J の採点結果を取得するAPIのタイムアウト
 
 /** /api/questionnaires/rses-j/score の応答を確かめる。仕様に合わなければ null */
 export function parseRsesScoreResponse(
@@ -269,14 +271,13 @@ export async function requestRsesScore(
   // 10問揃っていない場合は通信せずに失敗とする
   if (answers.length !== RSES_ITEM_COUNT) return null
 
-  const doFetch = options.fetch ?? defaultFetch
   try {
-    // LLM を使わないため、タイムアウトは設定しない
-    const response = await doFetch('/api/questionnaires/rses-j/score', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ answers }),
-    })
+    const response = await postJson(
+      '/api/questionnaires/rses-j/score',
+      { answers },
+      RSES_TIMEOUT_MS,
+      options,
+    )
     if (response.status !== 200) return null // 仕様では 200 だけが成功
 
     return parseRsesScoreResponse(await response.json())
