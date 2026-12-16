@@ -5,7 +5,6 @@ export type Bindings = {
   PRAISE_MODEL: string // vars: ライトモデル
   SPLIT_FALLBACK_MODEL: string
   PRAISE_FALLBACK_MODEL: string
-  ALLOWED_ORIGIN: string // vars
   USE_MOCK: string // デフォルトは true だが，明示する場合は .dev.vars から
   RATE_LIMITER: RateLimit
 }

@@ -65,12 +65,12 @@ backend/
 │   ├── tasks.test.ts          # POST /api/tasks/split (正常系・入力エラー・LLMエラー)
 │   ├── praise.test.ts         # POST /api/praise (正常系・入力エラー・LLMエラー)
 │   ├── questionnaires.test.ts # POST /api/questionnaires/rses-j/score (正常系・入力エラー)
-│   ├── middleware.test.ts     # セキュリティヘッダ・CORS・ボディサイズ制限
+│   ├── middleware.test.ts     # セキュリティヘッダ・CORS (許可しないこと)・ボディサイズ制限
 │   ├── rateLimit.test.ts      # レート制限
 │   ├── parseSplitOutput.test.ts  # parseSplitOutput の単体テスト
 │   ├── parsePraiseOutput.test.ts # parsePraiseOutput の単体テスト
 │   └── scoreRses.test.ts      # RSES-J のスキーマと scoreRses の単体テスト
-├── wrangler.jsonc             # Workers設定 (vars, Rate Limiting binding)
+├── wrangler.jsonc             # Workers設定 (vars, Rate Limiting binding．本番は env.production に Static Assets も)
 ├── .dev.vars.example          # .dev.vars のひな形
 └── .dev.vars                  # 開発用シークレット (.gitignore 対象)
 ```
@@ -79,31 +79,31 @@ backend/
 
 `index.ts` で以下の順に登録する．
 
-| 順  | 対象     | ミドルウェア                       | 目的                                                                                                                                                         |
-| --- | -------- | ---------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| 1   | `*`      | `logger()`                         | リクエストのログ出力 (メソッド・パス・ステータス・処理時間のみ)                                                                                              |
-| 2   | `*`      | `secureHeaders()`                  | セキュリティ関連ヘッダーの付与．CSP は `default-src 'none'; frame-ancestors 'none'`，`X-Frame-Options: DENY`                                                 |
-| 3   | `*`      | (無名の自作ミドルウェア)           | 全レスポンスに `Cache-Control: no-store` を付与 (中間キャッシュの禁止)                                                                                       |
-| 4   | `/api/*` | `cors({ origin: ALLOWED_ORIGIN })` | 本番でのオリジン制限 (開発時は **Vite proxy** 経由のため不要)．許可メソッドは `GET` / `POST`，許可ヘッダは `Content-Type`，プリフライトのキャッシュは 600 秒 |
-| 5   | `/api/*` | `bodyLimit({ maxSize: 4 * 1024 })` | 巨大なリクエストを拒否 (LLM費用対策)                                                                                                                         |
-| 6   | `/api/*` | `rateLimit` (自作, `rateLimit.ts`) | IP単位で 10 req/m に制限．`/api/health` と `OPTIONS` (プリフライト) は対象外                                                                                 |
-| -   | Route    | `jsonValidator(schema)`            | Route ごとの入力検証 (`validator.ts`．`@hono/zod-validator`)                                                                                                 |
-| -   | -        | `app.onError(errorHandler)`        | 例外を共通エラー形式に変換                                                                                                                                   |
-| -   | -        | `app.notFound()`                   | 存在しないパスに `404 NOT_FOUND` を共通エラー形式で返す (Hono では 404 は `onError` を通らないため)                                                          |
+| 順  | 対象     | ミドルウェア                       | 目的                                                                                                         |
+| --- | -------- | ---------------------------------- | ------------------------------------------------------------------------------------------------------------ |
+| 1   | `*`      | `logger()`                         | リクエストのログ出力 (メソッド・パス・ステータス・処理時間のみ)                                              |
+| 2   | `*`      | `secureHeaders()`                  | セキュリティ関連ヘッダーの付与．CSP は `default-src 'none'; frame-ancestors 'none'`，`X-Frame-Options: DENY` |
+| 3   | `*`      | (無名の自作ミドルウェア)           | 全レスポンスに `Cache-Control: no-store` を付与 (中間キャッシュの禁止)                                       |
+| 4   | `/api/*` | `bodyLimit({ maxSize: 4 * 1024 })` | 巨大なリクエストを拒否 (LLM費用対策)                                                                         |
+| 5   | `/api/*` | `rateLimit` (自作, `rateLimit.ts`) | IP単位で 10 req/m に制限．`/api/health` は対象外                                                             |
+| -   | Route    | `jsonValidator(schema)`            | Route ごとの入力検証 (`validator.ts`．`@hono/zod-validator`)                                                 |
+| -   | -        | `app.onError(errorHandler)`        | 例外を共通エラー形式に変換                                                                                   |
+| -   | -        | `app.notFound()`                   | 存在しないパスに `404 NOT_FOUND` を共通エラー形式で返す (Hono では 404 は `onError` を通らないため)          |
 
-- `cors` は `rateLimit` より前に置く．(`429` のレスポンスにもCORSヘッダが付き，ブラウザ側で CORSエラーに化けないようにするため)
 - CSP はレスポンスがHTMLとして描画されることを防ぐためのもの．HTMLを返すエンドポイントを追加する場合は，個別の CSP が必要になる．
 - タイムアウトはミドルウェアではなく `llm.ts` で扱う．(評価スクリプトはミドルウェアを通らないため．詳細は [タイムアウト](#タイムアウト) を参照)
-- 本番構成 (フロントエンドの配信方法) は未定．フロントエンドを同じWorkerの **Static Assets** として配信する場合は同一オリジンになるため，`cors` と `ALLOWED_ORIGIN` は不要になる．
+- **CORS は設定しない**．本番ではフロントエンドを同じ Worker の **Static Assets** として配信し，開発時は **Vite proxy** を経由するため，常に同一オリジンになる．(CORS ヘッダを返さないため，別オリジンのブラウザからはレスポンスを読めない)
+- 本番の配信・デプロイ構成は [docs/20261216_deployment.md](../../docs/20261216_deployment.md) を参照．
 
 #### レート制限
 
 Cloudflare Workers の **Rate Limiting binding** を利用する．  
 キーはCloudflareのエッジが付与する `CF-Connecting-IP` ヘッダの値とする．(厳密ではなく，公式では非推奨だがMVPでは許容する)
 ヘッダが無い場合 (ローカル実行時など) は固定のキー `"unknown"` を使う．
-`/api/health` と CORS のプリフライト (`OPTIONS`) は数えない．
+`/api/health` は数えない．
 カウントはロケーション単位で共有されるため，厳密な値ではないが，MVPでは費用対策として十分とする．
-なお，CORSはブラウザ以外 (curl 等) からの直接呼び出しを防がないため，費用対策の本体はこのレート制限である．
+なお，同一オリジンの制約はブラウザ以外 (curl 等) からの直接呼び出しを防がないため，費用対策の本体はこのレート制限である．
+Rate Limiting binding はトップレベルから `env.production` に引き継がれないため，`wrangler.jsonc` では本番にも同じ設定を書いている．
 
 ```jsonc
 // wrangler.jsonc
@@ -124,7 +124,7 @@ if (!success) throw new HTTPException(429)
 
 - 開発時も本番と同じく `wrangler dev` で起動する．ローカルでWorkersと同じランタイムが動くため，開発と本番の差がなく，`binding` も開発時から利用できる．
 - **`src/` では Web標準 API (`fetch`, `Request`, `crypto` など) だけを使い，`Bun.*` や `node:*` は使わない**．(評価スクリプトをBunで実行するため，`services/` が両方で動く必要がある．`eval/` はデプロイされないため `Bun.*` を使ってよい)
-- 環境変数・binding は `c.env` で取得する．開発時のシークレットは `.dev.vars`，本番は `wrangler secret put` で登録する．
+- 環境変数・binding は `c.env` で取得する．開発時のシークレットは `.dev.vars`，本番は Cloudflare 側 (ダッシュボードまたは `wrangler secret put --env production`) に登録する．
 - `services/` の関数は Hono の Context に依存せず，`(input, env)` を引数に取る．`env` の型は必要な値だけに絞り，評価スクリプトから `RATE_LIMITER` などの binding なしで直接呼び出せるようにする．
 
 ```ts
@@ -136,7 +136,6 @@ export type Bindings = {
   PRAISE_MODEL: string // vars: ライトモデル
   SPLIT_FALLBACK_MODEL: string // vars
   PRAISE_FALLBACK_MODEL: string // vars
-  ALLOWED_ORIGIN: string // vars
   USE_MOCK: string // vars: "true" ならモック (.dev.vars で上書き可)
   RATE_LIMITER: RateLimit // Rate Limiting binding
 }

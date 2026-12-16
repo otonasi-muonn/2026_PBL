@@ -23,6 +23,8 @@ USE_MOCK=false
 
 この状態で，`bun dev` を実行すると環境変数が読み込まれます．
 
+`.dev.vars` はローカル開発専用です．本番の `LLM_API_KEY` は Cloudflare に登録します．(手順は [docs/20261216_deployment.md](../docs/20261216_deployment.md) を参照)
+
 ## テストの実行方法
 
 `backend/test/` 以下の `*.test.ts` を [Bun のテストランナー](https://bun.sh/docs/cli/test) で実行します．

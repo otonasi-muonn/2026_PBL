@@ -1,6 +1,8 @@
 {
   "$schema": "node_modules/wrangler/config-schema.json",
-  "name": "backend",
+  // トップレベルはローカル開発用 (`bun run dev` = `wrangler dev`)
+  // 本番は下の "env.production" (main へのマージ後に GitHub Actions が `bun run deploy` を実行する)
+  "name": "2026-pbl-local",
   "main": "src/index.ts",
   "compatibility_date": "2026-11-05",
   // "compatibility_flags": [
@@ -8,33 +10,15 @@
   // ],
 
   // 参考: https://aistudio.google.com/docs/models
-  // 開発環境: `wrangler dev`
   "vars": {
     // OpenAI互換
     "LLM_BASE_URL": "https://generativelanguage.googleapis.com/v1beta/openai",
-    "ALLOWED_ORIGIN": "http://localhost:5173",
     // MEMO: 2026/11/24 時点で提供されているモデル
     "SPLIT_MODEL": "gemini-3.5-flash-lite", // ミドルモデル
     "PRAISE_MODEL": "gemini-3.5-flash-lite", // ライトモデル
     "SPLIT_FALLBACK_MODEL": "gemini-3.1-flash-lite",
     "PRAISE_FALLBACK_MODEL": "gemini-3.1-flash-lite",
     "USE_MOCK": "true", // デフォルトの "true" ならモック，それ以外なら LLM (.dev.vars で上書き)
-  },
-  "env": {
-    // 本番環境: `bun run deploy`
-    // vars は引き継がれないため，全ての項目を記載すること
-    "production": {
-      "vars": {
-        "LLM_BASE_URL": "https://generativelanguage.googleapis.com/v1beta/openai",
-        // TODO: 本番のクライアントURLが決まったら書き換える (末尾の `/` は付けない)
-        "ALLOWED_ORIGIN": "https://<本番のフロントエンドURL>",
-        "SPLIT_MODEL": "gemini-3.5-flash-lite",
-        "PRAISE_MODEL": "gemini-3.5-flash-lite",
-        "SPLIT_FALLBACK_MODEL": "gemini-3.1-flash-lite",
-        "PRAISE_FALLBACK_MODEL": "gemini-3.1-flash-lite",
-        "USE_MOCK": "false",
-      },
-    },
   },
   // Cloudflare Workers の Rate Limiting binding
   // 参考: https://developers.cloudflare.com/workers/runtime-apis/bindings/rate-limit/
@@ -46,6 +30,52 @@
       "simple": { "limit": 10, "period": 60 },
     },
   ],
+
+  "env": {
+    // 本番環境 (`bun run deploy`)．手順・運用は docs/20261216_deployment.md を参照
+    // - "vars" と "ratelimits" はトップレベルから引き継がれないため，全ての項目を記載すること
+    // - シークレット (LLM_API_KEY) はここに書かず，Cloudflare 側に登録する
+    "production": {
+      // 公開URL: https://2026-pbl.<アカウントのサブドメイン>.workers.dev
+      "name": "2026-pbl",
+
+      // フロントエンド (Vite のビルド結果) を同じ Worker から配信する (Static Assets)
+      // 参考: https://developers.cloudflare.com/workers/static-assets/
+      // - `/api/*` は常にこの Worker (Hono) が処理する
+      // - それ以外は frontend/dist のファイルを返し，存在しないパスには index.html を返す (SPA)
+      // - ローカル開発では Vite (localhost:5173) が配信するため，トップレベルには置かない
+      //   (置くと，フロントエンドを未ビルドの状態で `wrangler dev` が起動できなくなる)
+      "assets": {
+        "directory": "../frontend/dist",
+        "not_found_handling": "single-page-application",
+        "run_worker_first": ["/api/*"],
+      },
+
+      // ログを Cloudflare ダッシュボード (Workers Logs) に保存し，障害時に追跡できるようにする
+      // invocation_logs (リクエストごとの自動ログ．IPアドレス・位置情報などを含む) は無効にし，
+      // アプリが出力するログ (メソッド・パス・ステータス・処理時間・エラー) だけを保存する
+      "observability": {
+        "logs": { "enabled": true, "invocation_logs": false },
+      },
+
+      "vars": {
+        "LLM_BASE_URL": "https://generativelanguage.googleapis.com/v1beta/openai",
+        "SPLIT_MODEL": "gemini-3.5-flash-lite",
+        "PRAISE_MODEL": "gemini-3.5-flash-lite",
+        "SPLIT_FALLBACK_MODEL": "gemini-3.1-flash-lite",
+        "PRAISE_FALLBACK_MODEL": "gemini-3.1-flash-lite",
+        "USE_MOCK": "false",
+      },
+      "ratelimits": [
+        {
+          "name": "RATE_LIMITER",
+          "namespace_id": "1001",
+          // 10回/分
+          "simple": { "limit": 10, "period": 60 },
+        },
+      ],
+    },
+  },
 
   // "kv_namespaces": [
   //   {
@@ -69,8 +99,4 @@
   // "ai": {
   //   "binding": "AI"
   // },
-  // "observability": {
-  //   "enabled": true,
-  //   "head_sampling_rate": 1
-  // }
 }

@@ -80,11 +80,19 @@ cd backend
 bun run dev
 ```
 
-http://localhost:3000
+http://localhost:8787
 
 疎通確認：http://localhost:5173/api/health
 
 `{"status":"ok"}` が返れば正常です。終了は `Ctrl+C`。
+
+## デプロイ
+
+**main にマージすると自動で本番（Cloudflare Workers）に反映されます。** デプロイのための操作は不要です。
+
+- PR を作ると、CI が lint・テスト・ビルドを自動で実行します。main では、これらが全て通ったときだけデプロイされます。
+- 結果は GitHub の Actions タブ、公開 URL とデプロイ履歴はリポジトリの Environments → production で確認できます。
+- 構成・初回設定・ログの見方・ロールバックは [docs/20261216_deployment.md](docs/20261216_deployment.md) を参照してください。
 
 ## 開発時の注意
 

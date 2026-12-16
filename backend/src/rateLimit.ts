@@ -3,8 +3,8 @@ import { Env } from './types'
 import { HTTPException } from 'hono/http-exception'
 
 export const rateLimit = createMiddleware<Env>(async (c, next) => {
-  // `/api/health` とCORSプリフライトは除外する
-  if (c.req.path === '/api/health' || c.req.method === 'OPTIONS') {
+  // `/api/health` は除外する (死活監視で制限を消費しないため)
+  if (c.req.path === '/api/health') {
     return next()
   }
 
