@@ -1,7 +1,7 @@
-/* 今週の予定画面（WeekPage）専用のスタイル。クラス名は week- で始める。
-   共通の部品（.ui-*）は App.css、配色（--ui-*）は index.css にある。 */
+/* 今週の予定画面（WeekPage）専用のスタイル。クラス名は week- で始める。 */
 
 .week-page {
+  max-width: 1180px;
   overflow-wrap: anywhere;
 }
 
@@ -14,8 +14,8 @@
 
 .week-grid {
   display: grid;
-  grid-template-columns: repeat(7, minmax(96px, 1fr));
-  grid-auto-rows: 400px;
+  grid-template-columns: repeat(7, minmax(112px, 1fr));
+  grid-auto-rows: 420px;
   gap: 10px;
   overflow-x: auto;
 }
@@ -26,26 +26,65 @@
   min-width: 0;
   height: 100%;
   overflow: hidden;
-  /* 下側に少し広めの余白を取り、最後のカードと枠の間に縦のゆとりを作る */
-  padding: 10px 10px 18px;
+  padding: 12px 10px 16px;
   background: var(--ui-panel);
 }
 
-/* 日付は固定で、中身（予定・フォーム）だけが枠の中でスクロールする */
+.week-column-today {
+  background: #edf6fa;
+  border-color: var(--ui-line);
+}
+
 .week-column-body {
   flex: 1;
   min-height: 0;
   overflow-y: auto;
 }
 
-.week-day-heading {
+.week-day-header {
   flex: none;
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 6px;
+  margin-bottom: 10px;
+}
+
+.week-day-heading {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  margin: 0 0 12px;
-  gap: 8px;
+  min-height: 24px;
+  margin: 0;
+  gap: 4px 6px;
   font-size: 0.85rem;
+}
+
+.week-today-pill {
+  padding: 1px 8px;
+  font-size: 0.72rem;
+}
+
+.week-day-add-btn {
+  flex: 0 0 24px;
+  width: 24px;
+  height: 24px;
+  display: grid;
+  place-content: center;
+  border: 1px solid var(--ui-border);
+  border-radius: 6px;
+  background: var(--surface);
+  color: var(--ui-line);
+  font: inherit;
+  font-size: 0.9rem;
+  font-weight: 700;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.week-day-add-btn:hover {
+  background: var(--ui-fill);
+  border-color: var(--ui-line);
 }
 
 .week-tasks {
@@ -55,13 +94,22 @@
 
 .week-card {
   min-width: 0;
-  border-radius: 6px;
-  padding: 10px;
-  font-size: 0.875rem;
+  border-radius: 8px;
+  padding: 9px 10px;
+  font-size: 0.86rem;
+  box-shadow: none;
 }
 
-/* 文字の大きさは変えず、表示する文字数（行数）を絞って枠に収める。
-   件数が多い列は、1枚あたりの行数をさらに減らす */
+.week-card-highest {
+  border-color: #e08a52;
+  background: #fffcf9;
+}
+
+.week-priority-mark {
+  color: #b54d0e;
+  font-weight: 700;
+}
+
 .week-card-title {
   display: -webkit-box;
   -webkit-box-orient: vertical;
@@ -75,18 +123,14 @@
   line-clamp: 2;
 }
 
-.week-column-crowded .week-card-title {
+.week-column-crowded .week-card-title,
+.week-column-packed .week-card-title {
   -webkit-line-clamp: 1;
   line-clamp: 1;
 }
 
 .week-column-crowded .week-card {
-  padding: 6px 10px;
-}
-
-.week-column-packed .week-card-title {
-  -webkit-line-clamp: 1;
-  line-clamp: 1;
+  padding: 6px 9px;
 }
 
 .week-column-packed .week-card {
@@ -97,7 +141,6 @@
   gap: 6px;
 }
 
-/* 右クリックで開く、その日の予定の追加フォーム */
 .week-add-form {
   display: grid;
   gap: 8px;
@@ -106,64 +149,60 @@
 
 .week-add-input {
   width: 100%;
-  box-sizing: border-box;
 }
 
-/* 列が細いので、フォームのボタンは縦に積んで横いっぱいに広げる */
 .week-add-actions {
   display: grid;
-  gap: 8px;
+  gap: 6px;
 }
 
 .week-add-actions .ui-button {
   width: 100%;
-  padding: 6px 4px;
+  padding: 5px 4px;
 }
 
-/* カードの中の編集フォームは余白なしで出す */
 .week-card .week-add-form {
   margin-top: 0;
 }
 
-/* 予定カードを右クリックしたとき、タイトルの下に出る編集・削除ボタン */
 .week-card-actions {
   display: grid;
-  gap: 8px;
+  gap: 6px;
   margin-top: 8px;
 }
 
 .week-card-actions .ui-button {
   width: 100%;
-  padding: 6px 4px;
+  padding: 5px 4px;
 }
 
 .week-empty {
+  margin: 4px 0 0;
   color: var(--ui-muted);
-  font-size: 0.875rem;
+  font-size: 0.84rem;
 }
 
-/* 完了したタスクのカード */
 .week-card-completed {
+  background: #f8fbfc;
   color: var(--ui-muted);
   text-decoration: line-through;
 }
 
-/* 予定ではなく締切でその日に出ているタスクの印 */
 .week-deadline-pill {
   display: inline-block;
-  margin-left: 6px;
-  padding: 0 8px;
-  font-size: 0.75rem;
+  margin-top: 4px;
+  padding: 0 7px;
+  font-size: 0.72rem;
   text-decoration: none;
 }
 
 .week-error {
-  color: #b42318;
+  color: var(--ui-danger);
   font-size: 0.875rem;
-  font-weight: 700;
+  font-weight: 600;
 }
 
-@media (max-width: 700px) {
+@media (max-width: 720px) {
   .week-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
     grid-auto-rows: 320px;

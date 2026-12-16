@@ -1,67 +1,84 @@
-/* タスク追加画面（TaskAddPage）専用のスタイル。クラス名は task-add- で始める。
-   共通の部品（.ui-*）は App.css、配色（--ui-*）は index.css にある。 */
+/* タスク追加画面（TaskAddPage）専用のスタイル。クラス名は task-add- で始める。 */
 
 .task-add-page {
   overflow-wrap: anywhere;
 }
 
-.task-add-header {
+.task-add-composer {
+  display: grid;
+  gap: 14px;
+  margin-bottom: 24px;
+}
+
+.task-add-entry-row {
   display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 16px;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+
+.task-add-entry-input {
+  flex: 1 1 260px;
+  font-size: 0.98rem;
+}
+
+.task-add-entry-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.task-add-description-field {
+  display: grid;
+  gap: 5px;
+}
+
+.task-add-description-input {
+  width: 100%;
+  resize: vertical;
+  font-size: 0.9rem;
+  line-height: 1.5;
 }
 
 .task-add-fields {
   display: grid;
-  min-width: 0;
-  gap: 8px;
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  gap: 10px 14px;
+  padding-top: 4px;
 }
 
 .task-add-field {
-  display: flex;
-  align-items: center;
-  justify-content: flex-end;
+  display: grid;
   min-width: 0;
-  gap: 12px;
+  gap: 4px;
 }
 
 .task-add-field-label {
-  min-width: 0;
-  font-size: 0.875rem;
+  color: var(--ui-muted);
+  font-size: 0.82rem;
+  font-weight: 600;
 }
 
 .task-add-meta-input {
-  width: 176px;
+  width: 100%;
 }
 
-.task-add-row {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  min-width: 0;
-  gap: 8px;
-  border: 2px solid var(--ui-line);
-  border-radius: 8px;
-  padding: 10px 14px;
-  background: #fff;
-}
-
-.task-add-entry-input {
-  flex: 1 1 240px;
+.task-add-detail .task-add-meta-input {
+  width: 164px;
 }
 
 .task-add-help,
 .task-add-empty {
   color: var(--ui-muted);
-  font-size: 0.875rem;
+  font-size: 0.82rem;
 }
 
 .task-add-help {
-  margin: 8px 0 24px;
+  margin: 0;
 }
 
 .task-add-section-title {
+  margin: 0 0 12px;
   font-size: 1.1rem;
 }
 
@@ -79,107 +96,26 @@
   min-width: 0;
 }
 
-.task-add-subtasks {
-  margin-top: 10px;
-  margin-left: 32px;
-}
-
-.task-add-title {
-  flex: 1 1 180px;
-  min-width: 0;
-}
-
-.task-add-actions {
+.task-add-row {
   display: flex;
   flex-wrap: wrap;
+  align-items: flex-start;
   min-width: 0;
-  gap: 6px;
-}
-
-.task-add-small-button {
-  padding: 4px 8px;
-  font-size: 0.8rem;
-}
-
-.task-add-edit-form {
-  display: flex;
-  flex: 1 1 240px;
-  flex-wrap: wrap;
-  align-items: center;
-  min-width: 0;
-  gap: 8px;
-}
-
-.task-add-edit-input {
-  flex: 1 1 160px;
-}
-
-.task-add-title.completed {
-  text-decoration: line-through;
-  color: var(--ui-muted);
-}
-
-/* 編集中の行の日付（予定・終了日・締切） */
-.task-add-edit-dates {
-  display: flex;
-  flex-basis: 100%;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px;
-}
-
-.task-add-edit-date {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  font-size: 0.875rem;
-}
-
-/* AI 分割の候補（入力欄の下に出す） */
-.task-add-split {
-  margin: 0 0 24px;
-}
-
-.task-add-error {
-  margin: 8px 0;
-  color: #b42318;
-  font-size: 0.875rem;
-  font-weight: 700;
-}
-
-@media (max-width: 700px) {
-  .task-add-header {
-    flex-wrap: wrap;
-  }
-
-  .task-add-fields {
-    width: 100%;
-  }
-
-  .task-add-subtasks {
-    margin-left: 16px;
-  }
-
-  .task-add-detail {
-    padding-left: 16px;
-  }
-
-  .task-add-detail .task-add-subtasks {
-    margin-left: 16px;
-  }
-}
-
-/* 登録済みタスクの ▼ 詳細（今日のタスクと同じ形。旧版 TaskAdd_split から移植） */
-
-/* 親タスクは行と詳細を1つの枠で囲む */
-.task-add-parent-box {
-  border: 2px solid var(--ui-line);
-  border-radius: 8px;
-  background: #fff;
+  gap: 8px 10px;
+  border: 1.5px solid var(--ui-border);
+  border-radius: 10px;
   padding: 10px 14px;
+  background: var(--surface);
 }
 
-/* 枠は親ボックス側にあるので、親の行自体は枠なしにする */
+.task-add-parent-box {
+  border: 1.5px solid var(--ui-border);
+  border-radius: 12px;
+  background: var(--surface);
+  padding: 12px 16px;
+  box-shadow: 0 1px 3px rgba(28, 84, 110, 0.04);
+}
+
 .task-add-row-parent {
   border: none;
   border-radius: 0;
@@ -187,40 +123,137 @@
   background: transparent;
 }
 
-/* 親タスク左端の ▼ トグル（今日のタスクの .today-expand と同じ見た目。
-   ボタンのデフォルトの灰色背景・枠は出さない） */
 .task-add-toggle {
   appearance: none;
   -webkit-appearance: none;
   background: transparent;
   border: none;
-  padding: 4px;
-  font-size: 0.95rem;
-  color: inherit;
+  border-radius: 6px;
+  padding: 4px 6px;
+  margin-top: 1px;
+  font-size: 0.85rem;
+  color: var(--ui-muted);
   cursor: pointer;
   flex-shrink: 0;
 }
 
-/* ▼ で開く詳細（今日のタスクの .today-detail と同じ形で枠の中に出す） */
+.task-add-toggle:hover {
+  background: var(--ui-panel);
+  color: var(--text);
+}
+
+.task-add-title-block {
+  flex: 1 1 200px;
+  min-width: 0;
+}
+
+.task-add-title {
+  display: block;
+  font-weight: 600;
+}
+
+.task-add-title.completed {
+  text-decoration: line-through;
+  color: var(--ui-muted);
+  font-weight: 500;
+}
+
+.task-add-description {
+  margin: 3px 0 0;
+  color: var(--ui-muted);
+  font-size: 0.84rem;
+  line-height: 1.5;
+  white-space: pre-wrap;
+}
+
+.task-add-pills {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.task-add-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  min-width: 0;
+  gap: 6px;
+  margin-left: auto;
+}
+
+.task-add-small-button {
+  padding: 4px 10px;
+  font-size: 0.8rem;
+}
+
+.task-add-edit-form {
+  display: grid;
+  flex: 1 1 100%;
+  min-width: 0;
+  gap: 8px;
+}
+
+.task-add-edit-input {
+  width: 100%;
+}
+
+.task-add-edit-description {
+  width: 100%;
+  resize: vertical;
+  font-size: 0.86rem;
+}
+
+.task-add-edit-dates {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 14px;
+}
+
+.task-add-edit-date {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 0.84rem;
+  color: var(--ui-muted);
+}
+
+.task-add-split {
+  margin: 0 0 24px;
+}
+
+.task-add-error {
+  margin: 4px 0;
+  color: var(--ui-danger);
+  font-size: 0.875rem;
+  font-weight: 600;
+}
+
+/* ▼ で開く詳細 */
 .task-add-detail {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 16px;
-  margin-top: 8px;
-  padding-left: 38px;
+  gap: 12px 16px;
+  margin-top: 12px;
+  padding-top: 12px;
+  padding-left: 30px;
+  border-top: 1px solid var(--border);
   color: var(--ui-muted);
-  font-size: 0.9rem;
+  font-size: 0.86rem;
 }
 
 .task-add-detail .task-add-subtasks {
   flex-basis: 100%;
-  margin: 6px 0 0;
-  margin-left: 28px;
+  margin: 4px 0 0;
   padding: 0;
 }
 
-/* 詳細の中の AI 分割の候補も、詳細の中で1行ぶん取る */
+.task-add-detail .task-add-row {
+  background: var(--ui-panel);
+}
+
 .task-add-detail .task-add-split {
   flex-basis: 100%;
   margin: 0;
@@ -232,19 +265,40 @@
 
 .task-add-child-form {
   flex-basis: 100%;
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
+  display: grid;
   gap: 8px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: var(--ui-panel);
 }
 
 .task-add-child-input {
-  flex: 1 1 160px;
+  width: 100%;
 }
 
-/* 詳細の日付ラベル（今日のタスクの .today-deadline と同じ並び） */
+.task-add-child-description {
+  width: 100%;
+  resize: vertical;
+  font-size: 0.84rem;
+}
+
+.task-add-child-actions {
+  display: flex;
+  gap: 8px;
+}
+
 .task-add-detail-date {
   display: flex;
   align-items: center;
   gap: 6px;
+}
+
+@media (max-width: 720px) {
+  .task-add-detail {
+    padding-left: 8px;
+  }
+
+  .task-add-detail .task-add-meta-input {
+    width: 152px;
+  }
 }

@@ -7,13 +7,15 @@ type PraiseModalProps = {
   children?: ReactNode
 }
 
+const FOCUSABLE_SELECTOR =
+  'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])'
+
 export default function PraiseModal({
   open,
   onClose,
   children,
 }: PraiseModalProps) {
   const dialogRef = useRef<HTMLDivElement>(null)
-  const closeButtonRef = useRef<HTMLButtonElement>(null)
 
   useEffect(() => {
     if (!open) return
@@ -23,7 +25,9 @@ export default function PraiseModal({
         ? document.activeElement
         : null
 
-    closeButtonRef.current?.focus()
+    // 評価ボタンへの誤打鍵（意図しない「悪い」評価の即時送信）を防ぐため、
+    // 初期フォーカスはダイアログ本体に当て、Tab で評価ボタンへ移動できるようにする。
+    dialogRef.current?.focus()
 
     return () => {
       previousFocus?.focus()
@@ -39,9 +43,8 @@ export default function PraiseModal({
 
     if (event.key !== 'Tab') return
 
-    const focusable = dialogRef.current?.querySelectorAll<HTMLElement>(
-      'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])',
-    )
+    const focusable =
+      dialogRef.current?.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR)
 
     if (!focusable?.length) {
       event.preventDefault()
@@ -51,7 +54,11 @@ export default function PraiseModal({
     const first = focusable[0]
     const last = focusable[focusable.length - 1]
 
-    if (event.shiftKey && document.activeElement === first) {
+    if (
+      event.shiftKey &&
+      (document.activeElement === first ||
+        document.activeElement === dialogRef.current)
+    ) {
       event.preventDefault()
       last.focus()
     } else if (!event.shiftKey && document.activeElement === last) {
@@ -70,18 +77,10 @@ export default function PraiseModal({
         role="dialog"
         aria-modal="true"
         aria-label="褒め言葉"
+        tabIndex={-1}
         onClick={(event) => event.stopPropagation()}
         onKeyDown={handleKeyDown}
       >
-        <button
-          ref={closeButtonRef}
-          type="button"
-          className="praise-modal-close"
-          onClick={onClose}
-          aria-label="閉じる"
-        >
-          ×
-        </button>
         <div className="praise-modal-content">{children}</div>
       </div>
     </div>

@@ -11,7 +11,7 @@ import { getDb, runWriteTransaction } from './db'
 import { createId } from './id'
 import type { ClockOptions } from './taskRepository'
 
-// 褒め記録の読み書き。1 つのタスクにつき 1 件まで（初回完了のときだけ作る）。
+// 褒め記録の読み書き。1 つのタスクにつき 1 件（再生成時は同じタスクの記録を更新する）。
 
 /** 褒め言葉の最大文字数（バックエンドの API と同じ） */
 export const PRAISE_MESSAGE_MAX_LENGTH = 200
@@ -83,6 +83,63 @@ export async function savePraiseRecord(
   )
   if (result.created) emitDataChanged()
   return result
+}
+
+/**
+ * 現在完了している有効なタスクに対して褒め記録を新規保存、または未評価の既存記録を新しい ID で置き換える。
+ * - API 応答待ちの間にタスクが削除・未完了へ戻された場合や、別の完了操作（completedAt 不一致）に変わっていた場合は保存せず null を返す。
+ * - すでに評価済み（rating !== null）の褒め記録がある場合は、既存評価を消失させないため上書きせず null を返す。
+ * - 未評価の既存記録を置き換える際は旧レコードを削除して新しい ID を採番し、古いメッセージへの評価が新メッセージに誤登録されるのを防ぐ。
+ */
+export async function upsertPraiseRecordForCompletedTask(
+  input: NewPraiseRecordInput & { expectedCompletedAt?: string },
+  options: ClockOptions = {},
+): Promise<PraiseRecord | null> {
+  const message = input.message.trim()
+  if (message.length === 0 || message.length > PRAISE_MESSAGE_MAX_LENGTH) {
+    throw new DataOperationError(
+      'invalid',
+      `褒め言葉は1〜${PRAISE_MESSAGE_MAX_LENGTH}文字にしてください`,
+    )
+  }
+  const timestamp = nowIso(options.now)
+  const record = await runWriteTransaction(
+    ['tasks', 'praiseRecords'],
+    async (tx) => {
+      const task = await tx.objectStore('tasks').get(input.taskId)
+      if (!task || task.deletedAt !== null || task.completedAt === null) {
+        return null
+      }
+      if (
+        input.expectedCompletedAt !== undefined &&
+        task.completedAt !== input.expectedCompletedAt
+      ) {
+        return null
+      }
+      const store = tx.objectStore('praiseRecords')
+      const existing = await store.index('byTaskId').get(input.taskId)
+      if (existing) {
+        if (existing.rating !== null) return null
+        await store.delete(existing.id)
+      }
+      const next: PraiseRecord = {
+        id: createId(),
+        taskId: input.taskId,
+        taskTitleSnapshot: input.taskTitleSnapshot,
+        parentTitleSnapshot: input.parentTitleSnapshot,
+        tone: input.tone,
+        message,
+        source: input.source,
+        createdAt: timestamp,
+        rating: null,
+        ratedAt: null,
+      }
+      await store.add(next)
+      return next
+    },
+  )
+  if (record) emitDataChanged()
+  return record
 }
 
 /** 褒め言葉への評価を保存する（最後に選んだものを残す。null で評価を取り消す） */
