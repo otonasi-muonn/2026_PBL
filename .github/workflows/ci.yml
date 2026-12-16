@@ -79,6 +79,16 @@ jobs:
         working-directory: backend
         run: bun install --frozen-lockfile
 
+      # 古い実行を Re-run したときなどに，古いコミットで本番を上書きしないよう，
+      # このコミットが main の最新のときだけデプロイを続ける
+      - name: Check that this is the latest commit on main
+        run: |
+          latest=$(git ls-remote origin refs/heads/main | cut -f1)
+          if [ "$latest" != "$GITHUB_SHA" ]; then
+            echo "::error::main の最新コミット (${latest}) ではないため，デプロイを中止しました．本番は変更されていません．(最新コミットのデプロイは，そのコミットの CI で行われます)"
+            exit 1
+          fi
+
       # `bun run deploy` = フロントエンドのビルド + `wrangler deploy --env production`
       # --message は wrangler deploy に渡り，Cloudflare 側の各バージョンにコミットを記録する (ロールバック時の目印)
       - name: Deploy to Cloudflare Workers
@@ -94,7 +104,8 @@ jobs:
           url=$(jq -r 'select(.type == "deploy") | .targets[0]' "$WRANGLER_OUTPUT_FILE_PATH")
           echo "url=$url" >> "$GITHUB_OUTPUT"
 
-      # 公開されたアプリと API が応答するかを確認する (失敗するとジョブが赤くなり通知が届く)
+      # 公開されたアプリと API が応答するかを確認する
+      # 失敗するとジョブが赤くなり通知が届くが，新しいバージョンは公開済みで自動では戻らない
       - name: Smoke test
         env:
           URL: ${{ steps.deploy.outputs.url }}

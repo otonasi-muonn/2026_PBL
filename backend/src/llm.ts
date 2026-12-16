@@ -61,11 +61,10 @@ export async function call(env: LlmEnv, params: ChatParams): Promise<string> {
       signal: AbortSignal.timeout(params.timeoutMs),
     })
     if (!res.ok) {
-      throw new LlmError(
-        'LLM_ERROR',
-        `LLM API returned ${res.status}: ${await res.text()}`,
-        { status: res.status },
-      )
+      // エラー本文はリクエスト (利用者の入力) を含みうるため，ログに残さずステータスだけにする
+      throw new LlmError('LLM_ERROR', `LLM API returned ${res.status}`, {
+        status: res.status,
+      })
     }
     const data = (await res.json()) as ChatCompletionResponse
     const content = data.choices?.[0]?.message?.content

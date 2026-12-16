@@ -67,6 +67,7 @@ backend/
 │   ├── questionnaires.test.ts # POST /api/questionnaires/rses-j/score (正常系・入力エラー)
 │   ├── middleware.test.ts     # セキュリティヘッダ・CORS (許可しないこと)・ボディサイズ制限
 │   ├── rateLimit.test.ts      # レート制限
+│   ├── logging.test.ts        # ログに利用者の入力 (自由記述) が残らないこと
 │   ├── parseSplitOutput.test.ts  # parseSplitOutput の単体テスト
 │   ├── parsePraiseOutput.test.ts # parsePraiseOutput の単体テスト
 │   └── scoreRses.test.ts      # RSES-J のスキーマと scoreRses の単体テスト
