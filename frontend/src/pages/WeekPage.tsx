@@ -1,8 +1,9 @@
-import { useEffect, useRef, useState } from 'react'
+import { useState } from 'react'
+import Icon from '../components/Icon'
 import { useAppData } from '../hooks/useAppData'
 import { useToday } from '../hooks/useToday'
 import { toUserMessage } from '../lib/dataErrors'
-import { addDays, formatMonthDay } from '../lib/dateUtils'
+import { addDays, formatMonthDay, weekdayLabel } from '../lib/dateUtils'
 import {
   createTask,
   softDeleteTask,
@@ -20,8 +21,9 @@ import './WeekPage.css'
 
 // 直近7日間の予定画面。昨日・今日・未来5日間の各日について、
 // 予定期間がその日を含むか、締切がその日のタスクを表示する。
+// 広い画面では 7 列、狭い画面では日ごとの縦の一覧にする（WeekPage.css のコンテナクエリ）。
 
-/** どの日のどのタスクのカードか（期間の予定は複数の日に出るため、日付も持つ） */
+/** どの日のどのタスクか（期間の予定は複数の日に出るため、日付も持つ） */
 type CardTarget = { date: LocalDate; taskId: string }
 
 function isSameCard(target: CardTarget | null, date: LocalDate, id: string) {
@@ -31,8 +33,6 @@ function isSameCard(target: CardTarget | null, date: LocalDate, id: string) {
 export default function WeekPage() {
   const { status, tasks, errorMessage } = useAppData()
   const today = useToday()
-  // 各列の中身（日付の下）の要素。はみ出したときのスクロールに使う
-  const bodyRefs = useRef(new Map<string, HTMLElement>())
   // 表示範囲は「昨日・今日・未来5日間」の7日間（週の区切りは使わない）
   const days = Array.from({ length: 7 }, (_, index) =>
     addDays(today, index - 1),
@@ -42,8 +42,7 @@ export default function WeekPage() {
     date: LocalDate
     title: string
   } | null>(null)
-  // 右クリックされたタスクのカード（その場に編集・削除ボタンを出す）
-  const [menuTarget, setMenuTarget] = useState<CardTarget | null>(null)
+  // 押した予定をその場で編集する
   const [editing, setEditing] = useState<
     (CardTarget & { title: string }) | null
   >(null)
@@ -65,49 +64,19 @@ export default function WeekPage() {
     }
   }
 
-  // Esc やカードの外のクリックで、編集・削除ボタンを閉じて元に戻す
-  useEffect(() => {
-    if (!menuTarget) return
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setMenuTarget(null)
-    }
-    const onMouseDown = (e: MouseEvent) => {
-      if (!(e.target as HTMLElement).closest('[data-menu-open="true"]')) {
-        setMenuTarget(null)
-      }
-    }
-    window.addEventListener('keydown', onKeyDown)
-    window.addEventListener('mousedown', onMouseDown)
-    return () => {
-      window.removeEventListener('keydown', onKeyDown)
-      window.removeEventListener('mousedown', onMouseDown)
-    }
-  }, [menuTarget])
-
-  // 追加フォーム・編集フォーム・編集/削除ボタンが枠の下に出てしまったら、
-  // 日付は固定のまま中身だけをスクロールして、枠の中に見せる
-  useEffect(() => {
-    const key = addForm?.date ?? menuTarget?.date ?? editing?.date
-    if (!key) return
-    const body = bodyRefs.current.get(key)
-    const target = body?.querySelector(
-      '.week-add-form, [data-menu-open="true"]',
-    )
-    target?.scrollIntoView({ block: 'nearest' })
-  }, [addForm, menuTarget, editing])
-
-  const startEdit = () => {
-    if (!menuTarget) return
-    setEditing({
-      ...menuTarget,
-      title: tasks.find((task) => task.id === menuTarget.taskId)?.title ?? '',
-    })
-    setMenuTarget(null)
+  const startEdit = (date: LocalDate, taskId: string, title: string) => {
+    setAddForm(null)
+    setEditing({ date, taskId, title })
   }
 
   const saveEdit = () => {
     const draft = editing
     if (!draft || !draft.title.trim()) return
+    const original = tasks.find((task) => task.id === draft.taskId)
+    if (original && original.title === draft.title.trim()) {
+      setEditing(null)
+      return
+    }
     void runSave(async () => {
       await updateTask(draft.taskId, { title: draft.title })
       setEditing((current) => (current === draft ? null : current))
@@ -115,11 +84,11 @@ export default function WeekPage() {
   }
 
   const deleteTask = () => {
-    if (!menuTarget) return
-    const { taskId } = menuTarget
-    setMenuTarget(null)
+    const draft = editing
+    if (!draft) return
     void runSave(async () => {
-      await softDeleteTask(taskId)
+      await softDeleteTask(draft.taskId)
+      setEditing((current) => (current === draft ? null : current))
     })
   }
 
@@ -138,7 +107,7 @@ export default function WeekPage() {
   }
 
   const openAddForDate = (date: LocalDate) => {
-    setMenuTarget(null)
+    setEditing(null)
     setAddForm((current) =>
       current?.date === date ? current : { date, title: '' },
     )
@@ -147,147 +116,88 @@ export default function WeekPage() {
   return (
     <main className="page week-page">
       <header className="page-header">
-        <h1>今週の予定</h1>
-        <p className="page-lead">
-          昨日から5日後までの予定です。各日の「＋」ボタンから予定を追加できます。
-        </p>
+        <h1>予定</h1>
+        <span className="page-header-meta">
+          {formatMonthDay(days[0])} 〜 {formatMonthDay(days[days.length - 1])}
+        </span>
       </header>
 
       {actionError && (
-        <p className="week-error" role="alert">
+        <p className="ui-error" role="alert">
           {actionError}
         </p>
       )}
-      {status === 'loading' && <p className="week-empty">読み込み中…</p>}
+      {status === 'loading' && <p className="ui-empty">読み込み中…</p>}
       {status === 'error' && (
-        <p className="week-error" role="alert">
+        <p className="ui-error" role="alert">
           {errorMessage}
         </p>
       )}
 
-      <ul className="week-grid" role="list">
+      <ol className="week-days">
         {days.map((date) => {
           const dayTasks = [...tasksOnDate(tasks, date)].sort(
             compareActiveTasks,
           )
           const isToday = date === today
+          const isPast = date < today
           const isAdding = addForm?.date === date
           const label = formatMonthDay(date)
-          const effectiveCount =
-            dayTasks.length +
-            (isAdding ? 3 : 0) +
-            (editing?.date === date ? 3 : 0) +
-            (menuTarget?.date === date ? 2 : 0)
-          const densityClass =
-            effectiveCount >= 9
-              ? ' week-column-packed'
-              : effectiveCount >= 6
-                ? ' week-column-crowded'
-                : effectiveCount >= 4
-                  ? ' week-column-many'
-                  : ''
+          const [, month, day] = date.split('-')
 
           return (
             <li
               key={date}
-              className={`ui-box week-column${isToday ? ' week-column-today' : ''}${densityClass}`}
+              className={`week-day${isToday ? ' is-today' : ''}${isPast ? ' is-past' : ''}`}
               aria-current={isToday ? 'date' : undefined}
-              onContextMenu={(e) => {
-                if (
-                  (e.target as HTMLElement).closest(
-                    '.week-card, .week-add-form',
-                  )
-                ) {
-                  return
-                }
-                e.preventDefault()
-                openAddForDate(date)
-              }}
             >
               <div className="week-day-header">
                 <h2 className="week-day-heading">
-                  <span>{label}</span>
-                  {isToday && (
-                    <span className="ui-pill week-today-pill">今日</span>
-                  )}
+                  <span className="week-day-date">
+                    {Number(month)}/{Number(day)}
+                  </span>
+                  <span className="week-day-weekday">{weekdayLabel(date)}</span>
+                  {isToday && <span className="week-day-today">今日</span>}
                 </h2>
                 <button
                   type="button"
-                  className="week-day-add-btn"
+                  className="ui-icon-button week-day-add"
                   aria-label={`${label}に予定を追加`}
-                  title={`${label}に予定を追加`}
+                  title="予定を追加"
+                  disabled={isAdding}
                   onClick={() => openAddForDate(date)}
                 >
-                  ＋
+                  <Icon name="plus" />
                 </button>
               </div>
-              <div
-                className="week-column-body"
-                ref={(el) => {
-                  if (el) {
-                    bodyRefs.current.set(date, el)
-                  } else {
-                    bodyRefs.current.delete(date)
-                  }
-                }}
-              >
+
+              <div className="week-day-body">
                 {dayTasks.length > 0 && (
-                  <ul className="week-tasks" role="list">
+                  <ul className="week-tasks">
                     {dayTasks.map((task) => {
                       const isEditingThis = isSameCard(editing, date, task.id)
-                      const isMenuOpen = isSameCard(menuTarget, date, task.id)
                       const completed = task.completedAt !== null
-                      const priority = priorityOf(task)
+                      const highest =
+                        priorityOf(task) === 'highest' && !completed
                       const deadlineOnly = !isScheduledOn(task, date)
                       return (
                         <li
                           key={task.id}
-                          className={`ui-box week-card${
-                            completed ? ' week-card-completed' : ''
-                          }${priority === 'highest' && !completed ? ' week-card-highest' : ''}`}
-                          data-menu-open={isMenuOpen ? 'true' : undefined}
-                          onContextMenu={(e) => {
-                            if (isEditingThis) return
-                            e.preventDefault()
-                            e.stopPropagation()
-                            setEditing(null)
-                            setMenuTarget({ date, taskId: task.id })
-                          }}
+                          className={`week-task${completed ? ' is-completed' : ''}${highest ? ' is-highest' : ''}`}
                         >
-                          {isMenuOpen ? (
-                            <>
-                              <span className="week-card-title">
-                                {task.title}
-                              </span>
-                              <div className="week-card-actions">
-                                <button
-                                  type="button"
-                                  className="ui-button ui-button-strong"
-                                  disabled={saving}
-                                  onClick={startEdit}
-                                >
-                                  編集
-                                </button>
-                                <button
-                                  type="button"
-                                  className="ui-button"
-                                  disabled={saving}
-                                  onClick={deleteTask}
-                                >
-                                  削除
-                                </button>
-                              </div>
-                            </>
-                          ) : isEditingThis && editing ? (
+                          {isEditingThis && editing ? (
                             <form
-                              className="week-add-form week-edit-form"
+                              className="week-form"
                               onSubmit={(e) => {
                                 e.preventDefault()
                                 saveEdit()
                               }}
+                              onKeyDown={(e) => {
+                                if (e.key === 'Escape') setEditing(null)
+                              }}
                             >
                               <input
-                                className="ui-input week-add-input"
+                                className="ui-input"
                                 type="text"
                                 value={editing.title}
                                 maxLength={TASK_TITLE_MAX_LENGTH}
@@ -297,45 +207,66 @@ export default function WeekPage() {
                                     title: e.target.value,
                                   })
                                 }
-                                aria-label="予定を編集"
+                                aria-label="予定の名前"
                                 autoFocus
                               />
-                              <div className="week-add-actions">
+                              <div className="week-form-actions">
                                 <button
                                   type="submit"
                                   className="ui-button ui-button-strong"
                                   disabled={saving || !editing.title.trim()}
                                 >
-                                  決定
+                                  保存
                                 </button>
                                 <button
                                   type="button"
-                                  className="ui-button"
+                                  className="ui-text-button"
                                   onClick={() => setEditing(null)}
                                 >
                                   キャンセル
                                 </button>
+                                <button
+                                  type="button"
+                                  className="ui-text-button ui-danger week-form-delete"
+                                  disabled={saving}
+                                  onClick={deleteTask}
+                                >
+                                  <Icon name="trash" />
+                                  削除
+                                </button>
                               </div>
                             </form>
                           ) : (
-                            <>
-                              <span className="week-card-title">
-                                {priority === 'highest' && !completed && (
-                                  <span
-                                    className="week-priority-mark"
-                                    aria-label="最優先"
-                                  >
-                                    ★{' '}
+                            <button
+                              type="button"
+                              className="week-task-button"
+                              onClick={() =>
+                                startEdit(date, task.id, task.title)
+                              }
+                            >
+                              {highest && (
+                                <span className="week-task-star">
+                                  <Icon name="star" filled />
+                                  <span className="ui-visually-hidden">
+                                    最優先
                                   </span>
-                                )}
+                                </span>
+                              )}
+                              <span className="week-task-title">
                                 {task.title}
                               </span>
                               {deadlineOnly && (
-                                <span className="ui-pill week-deadline-pill">
-                                  締切
+                                <span className="week-task-tag">締切</span>
+                              )}
+                              {completed && (
+                                <span className="ui-visually-hidden">
+                                  （完了）
                                 </span>
                               )}
-                            </>
+                              <span className="ui-visually-hidden">
+                                （編集）
+                              </span>
+                            </button>
                           )}
                         </li>
                       )
@@ -345,16 +276,19 @@ export default function WeekPage() {
                 {dayTasks.length === 0 && !isAdding && status === 'ready' && (
                   <p className="week-empty">予定なし</p>
                 )}
-                {addForm?.date === date && (
+                {isAdding && addForm && (
                   <form
-                    className="week-add-form"
+                    className="week-form"
                     onSubmit={(e) => {
                       e.preventDefault()
                       addTask()
                     }}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Escape') setAddForm(null)
+                    }}
                   >
                     <input
-                      className="ui-input week-add-input"
+                      className="ui-input"
                       type="text"
                       value={addForm.title}
                       maxLength={TASK_TITLE_MAX_LENGTH}
@@ -362,10 +296,10 @@ export default function WeekPage() {
                         setAddForm({ ...addForm, title: e.target.value })
                       }
                       placeholder="予定を入力"
-                      aria-label="追加する予定"
+                      aria-label={`${label}に追加する予定`}
                       autoFocus
                     />
-                    <div className="week-add-actions">
+                    <div className="week-form-actions">
                       <button
                         type="submit"
                         className="ui-button ui-button-strong"
@@ -375,7 +309,7 @@ export default function WeekPage() {
                       </button>
                       <button
                         type="button"
-                        className="ui-button"
+                        className="ui-text-button"
                         onClick={() => setAddForm(null)}
                       >
                         キャンセル
@@ -387,7 +321,7 @@ export default function WeekPage() {
             </li>
           )
         })}
-      </ul>
+      </ol>
     </main>
   )
 }

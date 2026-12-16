@@ -1,30 +1,171 @@
 /* カレンダー画面（CalendarPage）専用のスタイル。クラス名は calendar- で始める。 */
 
 .calendar-page {
-  max-width: 820px;
+  max-width: 1080px;
   overflow-wrap: anywhere;
+  container-type: inline-size;
 }
 
-.calendar-header {
+.calendar-layout {
+  display: grid;
+  gap: 28px;
+}
+
+/* 幅に余裕があれば、選んだ日の記録をカレンダーの横に並べる */
+@container (min-width: 820px) {
+  .calendar-layout {
+    grid-template-columns: minmax(0, 1.55fr) minmax(260px, 1fr);
+    align-items: start;
+    gap: 40px;
+  }
+
+  .calendar-details {
+    position: sticky;
+    top: 24px;
+  }
+}
+
+.calendar-toolbar {
   display: flex;
-  flex-wrap: wrap;
-  align-items: flex-end;
+  align-items: center;
   justify-content: space-between;
-  gap: 12px 16px;
-  margin-bottom: 20px;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
+.calendar-month,
+.calendar-details-heading {
+  margin: 0;
+  font-size: 1.12rem;
+}
+
+.calendar-nav {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+
+/*
+ * 各セルには固有の stacking context（z-index）を持たせず、グリッド全体の isolation 内で
+ * 半透明の円（z-index: 1）どうしが重なり合い、すべての日付数字（z-index: 2）がその上に鮮明に浮かぶ構造にする。
+ */
+.calendar-grid {
+  --circle-scale: 1;
+  position: relative;
+  isolation: isolate;
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 2px;
+}
+
+.calendar-weekday {
+  position: relative;
+  z-index: 2;
+  padding: 4px 0 6px;
+  color: var(--ui-muted);
+  font-size: 0.78rem;
+  text-align: center;
+}
+
+.calendar-day {
+  appearance: none;
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  min-width: 0;
+  min-height: 64px;
+  padding: 4px 2px;
+  border: 0;
+  border-radius: 12px;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  text-align: center;
+  cursor: pointer;
+}
+
+@media (hover: hover) {
+  .calendar-day:hover:not(.calendar-day-outside):not([aria-pressed='true']) {
+    background: rgba(216, 237, 245, 0.35);
+  }
+}
+
+/* 選択中も半透明の円の重なりを遮らないよう、淡い透過の面と内側の線で示す */
+.calendar-day[aria-pressed='true'] {
+  background: rgba(216, 237, 245, 0.4);
+  box-shadow: inset 0 0 0 2px var(--ui-line);
+}
+
+.calendar-day:focus-visible {
+  outline: 2px solid var(--ui-line);
+  outline-offset: 1px;
+}
+
+.calendar-day-outside {
+  color: color-mix(in srgb, var(--ui-muted) 38%, #ffffff);
+  cursor: default;
+  pointer-events: none;
+}
+
+/* 当日の完了数に応じて面積が広がる半透明の円（隣の日との重なりを許容） */
+.calendar-achievement-circle {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  z-index: 1;
+  width: calc(var(--circle-size, 30px) * var(--circle-scale));
+  height: calc(var(--circle-size, 30px) * var(--circle-scale));
+  border-radius: 50%;
+  background: rgba(45, 138, 110, 0.24);
+  pointer-events: none;
+  transform: translate(-50%, -50%);
+  transition:
+    width 0.25s ease,
+    height 0.25s ease;
+}
+
+.calendar-day-number {
+  position: relative;
+  z-index: 2;
+  min-width: 1.9em;
+  padding: 1px 0;
+  border-radius: 999px;
+  font-size: 0.92rem;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.4;
+  text-shadow: 0 0 8px rgba(255, 255, 255, 0.72);
+}
+
+/* 今日は数字を線で囲んで示す（色だけに頼らない） */
+.calendar-day[aria-current='date'] .calendar-day-number {
+  color: var(--accent);
+  font-weight: 800;
+  box-shadow: inset 0 0 0 1.5px var(--accent);
+}
+
+/* 予定がある日の控えめな非円形マーカー（予定のみの日には円を表示しない） */
+.calendar-day-plan-bar {
+  position: relative;
+  z-index: 2;
+  display: block;
+  width: 14px;
+  height: 2.5px;
+  margin-top: 4px;
+  border-radius: 999px;
+  background: var(--ui-line);
+  opacity: 0.5;
 }
 
 .calendar-legend {
   display: flex;
   flex-wrap: wrap;
-  align-items: center;
-  gap: 14px;
-  padding: 6px 14px;
-  border-radius: 999px;
-  background: var(--surface);
-  border: 1px solid var(--border);
-  font-size: 0.8rem;
+  gap: 6px 18px;
+  margin: 12px 0 0;
   color: var(--ui-muted);
+  font-size: 0.78rem;
 }
 
 .calendar-legend-item {
@@ -41,7 +182,7 @@
 .calendar-legend-dot {
   display: inline-block;
   border-radius: 50%;
-  background: rgba(45, 138, 110, 0.28);
+  background: rgba(45, 138, 110, 0.3);
 }
 
 .calendar-legend-dot-sm {
@@ -49,16 +190,10 @@
   height: 9px;
 }
 
-.calendar-legend-dot-md {
-  width: 13px;
-  height: 13px;
-  margin-left: -3px;
-}
-
 .calendar-legend-dot-lg {
-  width: 17px;
-  height: 17px;
-  margin-left: -4px;
+  width: 15px;
+  height: 15px;
+  margin-left: -3px;
 }
 
 .calendar-legend-plan-bar {
@@ -70,263 +205,94 @@
   opacity: 0.55;
 }
 
-.calendar-card {
-  padding: 18px;
-  overflow: hidden;
-}
-
-.calendar-toolbar {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  margin-bottom: 14px;
-  gap: 12px;
-}
-
-.calendar-month,
-.calendar-details-heading {
-  margin: 0;
-  font-size: 1.12rem;
-}
-
-/*
- * 各セルには固有の stacking context（z-index）を持たせず、グリッド全体の isolation 内で
- * 半透明の円（z-index: 1）どうしが重なり合い、すべての日付数字（z-index: 2）がその上に鮮明に浮かぶ構造にする。
- */
-.calendar-grid {
-  --circle-scale: 1;
-  position: relative;
-  isolation: isolate;
-  display: grid;
-  grid-template-columns: repeat(7, minmax(0, 1fr));
-  gap: 4px;
-}
-
-.calendar-weekday {
-  position: relative;
-  z-index: 2;
-  padding: 4px 0 8px;
-  font-size: 0.82rem;
-  font-weight: 700;
+/* 選んだ日の記録 */
+.calendar-details-summary {
+  margin: 2px 0 0;
   color: var(--ui-muted);
-  text-align: center;
+  font-size: 0.86rem;
 }
 
-.calendar-day {
-  position: relative;
-  overflow: visible;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  min-width: 0;
-  min-height: 66px;
-  padding: 6px 4px;
-  border-radius: 10px;
-  border: 1px solid color-mix(in srgb, var(--border) 70%, transparent);
-  background: transparent;
-  color: var(--text);
-  font: inherit;
-  text-align: center;
-}
-
-.calendar-day:hover:not(:disabled):not(.calendar-day-outside):not(
-    [aria-pressed='true']
-  ) {
-  background: rgba(216, 237, 245, 0.25);
-  border-color: var(--ui-border);
-}
-
-/* 選択中も半透明の円の重なりを遮らないよう淡い透過ハイライト＋枠線で強調する */
-.calendar-day[aria-pressed='true'] {
-  background: rgba(216, 237, 245, 0.28);
-  border: 2px solid var(--ui-line);
-  color: var(--text);
-  font-weight: 700;
-}
-
-.calendar-day[aria-current='date'] {
-  border-color: var(--ui-avatar);
-  box-shadow: inset 0 0 0 1px var(--ui-avatar);
-}
-
-.calendar-day-outside {
-  border-color: transparent;
-  background: transparent;
-  color: color-mix(in srgb, var(--ui-muted) 42%, #ffffff);
-  pointer-events: none;
-}
-
-/* 当日の達成量に応じて面積が広がる半透明の円（隣の日との重なりを許容） */
-.calendar-achievement-circle {
-  position: absolute;
-  left: 50%;
-  top: 50%;
-  z-index: 1;
-  width: calc(var(--circle-size, 30px) * var(--circle-scale));
-  height: calc(var(--circle-size, 30px) * var(--circle-scale));
-  transform: translate(-50%, -50%);
-  border-radius: 50%;
-  background: rgba(45, 138, 110, 0.24);
-  pointer-events: none;
-  transition:
-    width 0.25s ease,
-    height 0.25s ease;
-}
-
-.calendar-day-number {
-  position: relative;
-  z-index: 2;
-  font-size: 0.92rem;
-  font-weight: 600;
-  line-height: 1.2;
-  text-shadow: 0 0 8px rgba(255, 255, 255, 0.72);
-}
-
-/* 予定がある日の控えめな非円形マーカー（予定のみの日には円を表示しない） */
-.calendar-day-plan-bar {
-  position: relative;
-  z-index: 2;
-  display: block;
-  width: 14px;
-  height: 2.5px;
-  margin-top: 5px;
-  border-radius: 999px;
-  background: var(--ui-line);
-  opacity: 0.5;
-}
-
-/* 下部の選択日詳細 */
-.calendar-details {
-  margin-top: 16px;
-}
-
-.calendar-details-header {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  margin-bottom: 12px;
-}
-
-.calendar-details-pills {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 6px;
-}
-
-.calendar-summary-pill {
-  background: var(--ui-success-fill);
-  border-color: color-mix(in srgb, var(--ui-success) 40%, #ffffff);
-  color: var(--ui-success);
-}
-
-.calendar-message {
-  margin: 0;
-  color: var(--ui-muted);
-  font-size: 0.88rem;
-}
-
-.calendar-plans {
-  display: grid;
-  gap: 10px;
-  margin: 0;
+.calendar-items {
+  margin: 12px 0 0;
   padding: 0;
+  border-top: 1px solid var(--ui-divider);
   list-style: none;
 }
 
-.calendar-plan-item {
+.calendar-item {
   display: flex;
   align-items: flex-start;
   gap: 10px;
-  padding: 8px 10px;
-  border-radius: 8px;
-  background: var(--ui-panel);
+  padding: 10px 0;
+  border-bottom: 1px solid var(--ui-divider);
 }
 
-.calendar-status-mark {
-  flex: 0 0 20px;
+.calendar-item-mark {
+  display: grid;
+  flex: none;
+  place-items: center;
   width: 20px;
   height: 20px;
   margin-top: 2px;
-  border-radius: 50%;
   border: 1.5px solid var(--ui-border);
-  background: var(--surface);
-  display: grid;
-  place-content: center;
-  font-size: 0.75rem;
-  font-weight: 700;
+  border-radius: 50%;
   color: #fff;
+  font-size: 0.72rem;
 }
 
-.calendar-status-mark.completed {
-  background: var(--ui-success);
+.calendar-item.is-completed .calendar-item-mark {
   border-color: var(--ui-success);
+  background: var(--ui-success);
 }
 
-.calendar-plan-body {
-  flex: 1 1 auto;
+.calendar-item-body {
+  display: grid;
+  flex: 1;
   min-width: 0;
 }
 
-.calendar-plan-line {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 6px 8px;
-}
-
-.calendar-plan-title {
+.calendar-item-title {
   font-weight: 600;
 }
 
-.calendar-plan-completed .calendar-plan-title {
+.calendar-item.is-completed .calendar-item-title {
   color: var(--ui-muted);
-  text-decoration: line-through;
   font-weight: 500;
+  text-decoration: line-through;
 }
 
-.calendar-plan-description {
-  margin: 3px 0 0;
+.calendar-item-star {
+  display: inline-flex;
+  margin-right: 5px;
+  color: var(--ui-priority);
+  vertical-align: -0.12em;
+}
+
+.calendar-item-meta {
+  color: var(--ui-muted);
+  font-size: 0.8rem;
+}
+
+.calendar-item-meta.is-achieved {
+  color: var(--ui-success);
+  font-weight: 600;
+}
+
+.calendar-item-description {
+  margin-top: 2px;
   color: var(--ui-muted);
   font-size: 0.82rem;
   white-space: pre-wrap;
 }
 
-.calendar-deadline-pill {
-  padding: 1px 8px;
-  font-size: 0.74rem;
-}
-
-.calendar-achieved-pill {
-  padding: 1px 8px;
-  font-size: 0.74rem;
-  background: var(--ui-success-fill);
-  border-color: color-mix(in srgb, var(--ui-success) 40%, #ffffff);
-  color: var(--ui-success);
-}
-
-.calendar-error {
-  color: var(--ui-danger);
-  font-size: 0.875rem;
-  font-weight: 600;
-}
-
-@media (max-width: 720px) {
-  .calendar-card {
-    padding: 12px;
-  }
-
+@media (max-width: 599.98px) {
   .calendar-grid {
     --circle-scale: 0.76;
-    gap: 3px;
+    gap: 1px;
   }
 
   .calendar-day {
-    min-height: 52px;
-    padding: 4px 2px;
+    min-height: 50px;
+    border-radius: 10px;
   }
 }

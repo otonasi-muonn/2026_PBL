@@ -1,7 +1,8 @@
 import { useState } from 'react'
 import './App.css'
 import type { Page } from './types'
-import Sidebar from './components/Sidebar'
+import AppNav from './components/AppNav'
+import Icon from './components/Icon'
 import TaskAddPage from './pages/TaskAddPage'
 import TodayPage from './pages/TodayPage'
 import WeekPage from './pages/WeekPage'
@@ -12,26 +13,46 @@ import RsesFormPage from './pages/RsesFormPage'
 export default function App() {
   const [currentPage, setCurrentPage] = useState<Page>('today')
 
+  const navigate = (page: Page) => {
+    setCurrentPage(page)
+    // 前の画面のスクロール位置のまま開かないよう、先頭から表示する
+    window.scrollTo(0, 0)
+  }
+
   const renderPage = () => {
     switch (currentPage) {
       case 'add':
         return <TaskAddPage />
       case 'today':
-        return <TodayPage />
+        return <TodayPage onNavigate={navigate} />
       case 'week':
         return <WeekPage />
       case 'calendar':
         return <CalendarPage />
       case 'me':
-        return <MyPage />
+        return <MyPage onNavigate={navigate} />
       case 'rses':
-        return <RsesFormPage />
+        return (
+          <>
+            <div className="page-back">
+              <button
+                type="button"
+                className="ui-text-button"
+                onClick={() => navigate('me')}
+              >
+                <Icon name="chevronLeft" />
+                マイページ
+              </button>
+            </div>
+            <RsesFormPage />
+          </>
+        )
     }
   }
 
   return (
     <div className="app">
-      <Sidebar currentPage={currentPage} onNavigate={setCurrentPage} />
+      <AppNav currentPage={currentPage} onNavigate={navigate} />
       <div className="app-main">{renderPage()}</div>
     </div>
   )

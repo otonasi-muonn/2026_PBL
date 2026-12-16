@@ -1,24 +1,32 @@
-/* AI 分割の候補を編集する部品（SplitCandidateEditor）のスタイル。クラス名は split-editor で始める。
+/* 小さく分けた候補を編集する部品（SplitCandidateEditor）のスタイル。クラス名は split-editor で始める。
    共通の部品（.ui-*）は App.css、配色（--ui-*）は index.css にある。 */
 
 .split-editor {
   display: grid;
   gap: 12px;
-  border: 1.5px solid var(--ui-border, var(--ui-line));
-  border-radius: 10px;
   padding: 14px 16px;
-  background: var(--ui-panel);
+  border: 1px solid var(--ui-divider);
+  border-radius: 12px;
+  background: var(--surface);
   overflow-wrap: anywhere;
 }
 
 .split-editor-message {
+  display: flex;
+  align-items: center;
+  gap: 6px;
   margin: 0;
-  color: var(--ui-muted);
-  font-size: 0.875rem;
+  color: var(--text);
+  font-size: 0.9rem;
 }
 
-.split-editor-message.failed {
-  color: #b42318;
+.split-editor-sparkle {
+  color: var(--ui-avatar);
+}
+
+.split-editor-message.is-invalid {
+  color: var(--ui-danger);
+  font-size: 0.85rem;
   font-weight: 600;
 }
 
@@ -26,45 +34,61 @@
   display: grid;
   gap: 10px;
   margin: 0;
-  padding-left: 1.4em;
+  padding: 0;
+  list-style: none;
 }
 
 .split-editor-item {
-  display: grid;
+  display: flex;
+  align-items: flex-start;
   gap: 6px;
 }
 
-.split-editor-row {
-  display: flex;
-  align-items: center;
-  gap: 8px;
+.split-editor-number {
+  flex: none;
+  width: 1.4em;
+  padding-top: 9px;
+  color: var(--ui-muted);
+  font-size: 0.85rem;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
 }
 
-.split-editor-input {
-  flex: 1 1 auto;
+.split-editor-fields {
+  display: grid;
+  flex: 1;
+  gap: 4px;
+  min-width: 0;
 }
 
-.split-editor-description-input {
-  width: 100%;
-  resize: vertical;
-  font-size: 0.84rem;
-  line-height: 1.45;
-  padding: 6px 10px;
-  color: var(--text);
+.split-editor-description {
+  min-height: 0;
+  padding-block: 5px;
+  font-size: 0.85rem;
 }
 
 .split-editor-actions {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 8px;
+  gap: 6px;
 }
 
 .split-editor-spacer {
   flex: 1 1 auto;
 }
 
-.split-editor-small {
-  padding: 5px 10px;
-  font-size: 0.82rem;
+@media (max-width: 599.98px) {
+  .split-editor {
+    padding: 12px;
+  }
+
+  .split-editor-spacer {
+    flex-basis: 100%;
+    height: 0;
+  }
+
+  .split-editor-actions .ui-button-strong {
+    flex: 1;
+  }
 }

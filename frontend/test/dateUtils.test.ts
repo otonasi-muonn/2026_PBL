@@ -4,6 +4,8 @@ import {
   addDays,
   diffInDays,
   formatMonthDay,
+  formatMonthDayLong,
+  formatRelativeDay,
   isDateInRange,
   isLocalDate,
   isoToLocalDate,
@@ -63,5 +65,19 @@ describe('日付の計算', () => {
 
   test('画面表示用の M/D(曜)', () => {
     expect(formatMonthDay('2026-12-02')).toBe('12/2(水)')
+  })
+
+  test('画面表示用の M月D日（曜）', () => {
+    expect(formatMonthDayLong('2026-12-02')).toBe('12月2日（水）')
+  })
+
+  test('今日に近い日は 昨日・今日・明日 で、それ以外は M/D(曜) で表す', () => {
+    const today = '2026-12-31'
+    expect(formatRelativeDay('2026-12-30', today)).toBe('昨日')
+    expect(formatRelativeDay('2026-12-31', today)).toBe('今日')
+    // 年をまたいでも 1 日後は明日
+    expect(formatRelativeDay('2027-01-01', today)).toBe('明日')
+    expect(formatRelativeDay('2027-01-02', today)).toBe('1/2(土)')
+    expect(formatRelativeDay('2026-12-29', today)).toBe('12/29(火)')
   })
 })

@@ -1,11 +1,17 @@
 import { useEffect, useRef, useState } from 'react'
+import Icon from '../components/Icon'
 import PraiseModal from '../components/PraiseModal'
 import SplitCandidateEditor from '../components/SplitCandidateEditor'
 import { useAppData } from '../hooks/useAppData'
 import { useToday } from '../hooks/useToday'
 import { requestTaskSplit } from '../lib/api'
 import { DataOperationError, toUserMessage } from '../lib/dataErrors'
-import { formatMonthDay, isLocalDate, todayLocalDate } from '../lib/dateUtils'
+import {
+  formatMonthDayLong,
+  formatRelativeDay,
+  isLocalDate,
+  todayLocalDate,
+} from '../lib/dateUtils'
 import { runExclusive } from '../lib/exclusive'
 import { ratePraiseRecord } from '../lib/praiseRepository'
 import { PRAISE_RATING_OPTIONS } from '../lib/praiseRatings'
@@ -39,7 +45,8 @@ import {
   todayProgressTasks,
 } from '../lib/todayRules'
 import type { PraiseRating, PraiseRecord } from '../types/praise'
-import type { Task, TaskPriority } from '../types/task'
+import type { Page } from '../types'
+import type { LocalDate, Task, TaskPriority } from '../types/task'
 import './TodayPage.css'
 
 // 今日のタスク画面。子タスクの達成も全体の進捗率・褒め言葉の節目に反映する。
@@ -65,7 +72,7 @@ type InlineEditDraft = {
 const PRIORITY_OPTIONS: { value: TaskPriority; label: string }[] = [
   { value: 'highest', label: '最優先' },
   { value: 'normal', label: '通常' },
-  { value: 'lowest', label: '最低' },
+  { value: 'lowest', label: '後回し' },
 ]
 
 /** 完了・再開の保存を順番に行うためのロックの名前（別のタブとも共有する） */
@@ -73,6 +80,7 @@ const TODAY_TOGGLE_LOCK = 'pbl-todo-today-toggle'
 
 type TaskRowProps = {
   row: TodayRow
+  today: LocalDate
   editingDraft: InlineEditDraft | null
   /** completed: チェックボックスで選んだ状態（true で完了、false で未完了に戻す） */
   onToggle: (task: Task, completed: boolean) => void
@@ -90,6 +98,7 @@ type TaskRowProps = {
 
 function TaskRow({
   row,
+  today,
   editingDraft,
   onToggle,
   onEditStart,
@@ -155,7 +164,7 @@ function TaskRow({
   const dateInput = (field: DateField, value: string | null, label: string) => (
     <input
       type="date"
-      className="ui-input today-deadline-input"
+      className="ui-input today-date-input"
       value={dateDrafts[field] ?? value ?? ''}
       aria-label={`「${task.title}」の${label}`}
       onChange={(event) =>
@@ -274,23 +283,30 @@ function TaskRow({
   const completedSubtaskCount = children.filter(
     (child) => child.completedAt !== null,
   ).length
-  const allSubtasksDone =
-    children.length > 0 && completedSubtaskCount === children.length
+  const detailId = `today-detail-${task.id}`
+  const metaParts: string[] = []
+  if (task.deadlineDate) {
+    metaParts.push(`締切 ${formatRelativeDay(task.deadlineDate, today)}`)
+  }
+  if (priority === 'lowest') metaParts.push('後回し')
+
+  const toggleExpanded = () => {
+    setExpanded((prev) => {
+      if (prev) setSubtaskEdit(null)
+      return !prev
+    })
+  }
 
   return (
-    <li
-      className={
-        completed ? 'ui-box today-row today-row-completed' : 'ui-box today-row'
-      }
-    >
+    <li className={completed ? 'today-row is-completed' : 'today-row'}>
       <div className="today-row-main">
-        <label className="today-checkbox-hit">
+        <label className="today-check-hit">
           <input
             type="checkbox"
             className="today-checkbox"
             checked={completed}
             onChange={(event) => onToggle(task, event.currentTarget.checked)}
-            aria-label={`「${task.title}」の完了状態を切り替える`}
+            aria-label={`「${task.title}」を完了にする`}
           />
         </label>
         {isEditing && editingDraft ? (
@@ -300,39 +316,40 @@ function TaskRow({
               event.preventDefault()
               onEditSave()
             }}
+            onKeyDown={(event) => {
+              if (event.key === 'Escape') onEditCancel()
+            }}
           >
             <input
-              className="ui-input today-edit-input"
-              aria-label="タスク名を編集"
+              className="ui-input"
+              aria-label="タスク名"
               value={editingDraft.title}
               maxLength={TASK_TITLE_MAX_LENGTH}
               onChange={(event) => onEditChange({ title: event.target.value })}
               autoFocus
             />
             <textarea
-              className="ui-input today-edit-description"
+              className="ui-input"
               rows={2}
-              aria-label={`「${task.title}」の詳細説明を編集`}
-              placeholder="詳細説明・メモ（任意）"
+              aria-label="メモ"
+              placeholder="メモ（任意）"
               value={editingDraft.description}
               maxLength={TASK_DESCRIPTION_MAX_LENGTH}
               onChange={(event) =>
                 onEditChange({ description: event.target.value })
               }
             />
-            <div className="today-actions">
+            <div className="ui-actions">
               <button
                 type="submit"
-                className="ui-button ui-button-strong today-small-button"
-                aria-label={`「${task.title}」の変更を決定`}
+                className="ui-button ui-button-strong"
                 disabled={!editingDraft.title.trim()}
               >
-                決定
+                保存
               </button>
               <button
                 type="button"
-                className="ui-button today-small-button"
-                aria-label={`「${task.title}」の編集をキャンセル`}
+                className="ui-text-button"
                 onClick={onEditCancel}
               >
                 キャンセル
@@ -340,76 +357,47 @@ function TaskRow({
             </div>
           </form>
         ) : (
-          <>
-            <div className="today-title-block">
-              <span
-                className={completed ? 'today-title completed' : 'today-title'}
-              >
+          <button
+            type="button"
+            className="today-row-toggle"
+            aria-expanded={expanded}
+            aria-controls={expanded ? detailId : undefined}
+            onClick={toggleExpanded}
+          >
+            <span className="today-row-text">
+              {parent && (
+                <span className="today-row-parent">{parent.title}</span>
+              )}
+              <span className="today-title">
+                {priority === 'highest' && (
+                  <span className="today-star">
+                    <Icon name="star" filled />
+                    <span className="ui-visually-hidden">最優先</span>
+                  </span>
+                )}
                 {task.title}
               </span>
-              {parent && !expanded && (
-                <span className="today-parent-inline">
-                  親タスク: {parent.title}
-                </span>
+              {metaParts.length > 0 && (
+                <span className="today-row-meta">{metaParts.join('・')}</span>
               )}
               {!expanded && task.description && (
-                <p className="today-description-preview">{task.description}</p>
-              )}
-            </div>
-
-            <div className="today-badges">
-              {priority === 'highest' && (
-                <span className="ui-pill today-priority-pill-hi">★ 最優先</span>
-              )}
-              {priority === 'lowest' && (
-                <span className="ui-pill today-priority-pill-lo">最低</span>
-              )}
-              {children.length > 0 && (
-                <span
-                  className={
-                    allSubtasksDone
-                      ? 'ui-pill today-subtask-pill-done'
-                      : 'ui-pill'
-                  }
-                >
-                  小タスク {completedSubtaskCount}/{children.length}
+                <span className="today-row-description">
+                  {task.description}
                 </span>
               )}
-              {task.deadlineDate && (
-                <span className="ui-pill">
-                  締切 {formatMonthDay(task.deadlineDate)}
+            </span>
+            {children.length > 0 && (
+              <span className="today-row-count">
+                <span aria-hidden="true">
+                  {completedSubtaskCount}/{children.length}
                 </span>
-              )}
-            </div>
-
-            <div className="today-actions today-row-actions">
-              {isParentRow && children.length === 0 && (
-                <button
-                  type="button"
-                  className="ui-button ui-button-strong today-small-button"
-                  aria-label={`「${task.title}」をAI分割`}
-                  disabled={split.status !== 'idle'}
-                  onClick={() => void startSplit()}
-                >
-                  {split.status === 'loading' ? '分割中…' : 'AI分割'}
-                </button>
-              )}
-              <button
-                type="button"
-                className="ui-button today-small-button today-expand-button"
-                aria-expanded={expanded}
-                aria-label={`「${task.title}」の詳細を${expanded ? '閉じる' : '開く'}`}
-                onClick={() => {
-                  setExpanded((prev) => {
-                    if (prev) setSubtaskEdit(null)
-                    return !prev
-                  })
-                }}
-              >
-                詳細 {expanded ? '▲' : '▼'}
-              </button>
-            </div>
-          </>
+                <span className="ui-visually-hidden">
+                  小タスク{children.length}件中{completedSubtaskCount}件完了
+                </span>
+              </span>
+            )}
+            <Icon name="chevronDown" className="ui-chevron" />
+          </button>
         )}
       </div>
 
@@ -424,18 +412,18 @@ function TaskRow({
               <li
                 key={subtask.id}
                 className={
-                  subDone ? 'today-subtask today-subtask-done' : 'today-subtask'
+                  subDone ? 'today-subtask is-completed' : 'today-subtask'
                 }
               >
-                <label className="today-checkbox-hit">
+                <label className="today-check-hit today-check-hit-sm">
                   <input
                     type="checkbox"
-                    className="today-checkbox today-subtask-checkbox"
+                    className="today-checkbox"
                     checked={subDone}
                     onChange={(event) =>
                       onToggle(subtask, event.currentTarget.checked)
                     }
-                    aria-label={`「${subtask.title}」の完了状態を切り替える`}
+                    aria-label={`「${subtask.title}」を完了にする`}
                   />
                 </label>
 
@@ -446,9 +434,12 @@ function TaskRow({
                       e.preventDefault()
                       saveSubtaskEdit()
                     }}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Escape') setSubtaskEdit(null)
+                    }}
                   >
                     <input
-                      className="ui-input today-edit-input"
+                      className="ui-input"
                       value={subtaskEdit.title}
                       maxLength={TASK_TITLE_MAX_LENGTH}
                       onChange={(e) =>
@@ -457,11 +448,11 @@ function TaskRow({
                           title: e.target.value,
                         })
                       }
-                      aria-label="小タスクのタイトル"
+                      aria-label="小タスク名"
                       autoFocus
                     />
                     <textarea
-                      className="ui-input today-edit-description"
+                      className="ui-input"
                       rows={2}
                       value={subtaskEdit.description}
                       maxLength={TASK_DESCRIPTION_MAX_LENGTH}
@@ -472,19 +463,19 @@ function TaskRow({
                         })
                       }
                       placeholder="手順やメモ（任意）"
-                      aria-label="小タスクの詳細説明"
+                      aria-label="小タスクのメモ"
                     />
-                    <div className="today-actions">
+                    <div className="ui-actions">
                       <button
                         type="submit"
-                        className="ui-button ui-button-strong today-small-button"
+                        className="ui-button ui-button-strong"
                         disabled={subtaskEdit.title.trim() === ''}
                       >
-                        決定
+                        保存
                       </button>
                       <button
                         type="button"
-                        className="ui-button today-small-button"
+                        className="ui-text-button"
                         onClick={() => setSubtaskEdit(null)}
                       >
                         キャンセル
@@ -494,38 +485,36 @@ function TaskRow({
                 ) : (
                   <>
                     <div className="today-subtask-body">
-                      <span
-                        className={
-                          subDone ? 'today-title completed' : 'today-title'
-                        }
-                      >
+                      <span className="today-subtask-title">
                         {subtask.title}
                       </span>
                       {subtask.description && (
-                        <p className="today-subtask-description">
+                        <span className="today-subtask-description">
                           {subtask.description}
-                        </p>
+                        </span>
                       )}
                     </div>
                     {expanded && (
-                      <div className="today-actions today-subtask-actions">
+                      <div className="today-subtask-actions">
                         <button
                           type="button"
-                          className="ui-button today-small-button"
+                          className="ui-icon-button"
                           aria-label={`「${subtask.title}」を編集`}
+                          title="編集"
                           onClick={() => startSubtaskEdit(subtask)}
                         >
-                          編集
+                          <Icon name="edit" />
                         </button>
                         <button
                           type="button"
-                          className="ui-button today-small-button"
+                          className="ui-icon-button ui-danger"
                           aria-label={`「${subtask.title}」を削除`}
+                          title="削除"
                           onClick={() =>
                             void runAndReport(() => softDeleteTask(subtask.id))
                           }
                         >
-                          削除
+                          <Icon name="trash" />
                         </button>
                       </div>
                     )}
@@ -538,96 +527,101 @@ function TaskRow({
       )}
 
       {expanded && (
-        <div className="today-detail">
+        <div id={detailId} className="today-detail">
           {task.description && !isEditing && (
-            <p className="today-description-full">{task.description}</p>
+            <p className="today-detail-description">{task.description}</p>
           )}
 
-          {parent && (
-            <span className="today-parent">親タスク: {parent.title}</span>
-          )}
+          <div className="today-fields">
+            <div className="today-field" role="group" aria-label="予定">
+              <span className="today-field-label" aria-hidden="true">
+                予定
+              </span>
+              <span className="today-field-control">
+                {dateInput('start', task.scheduledStartDate, '開始日')}
+                <span aria-hidden="true">〜</span>
+                {dateInput('end', task.scheduledEndDate, '終了日')}
+              </span>
+            </div>
+            <div className="today-field">
+              <span className="today-field-label" aria-hidden="true">
+                締切日
+              </span>
+              <span className="today-field-control">
+                {dateInput('deadline', task.deadlineDate, '締切日')}
+              </span>
+            </div>
+            <div className="today-field">
+              <span className="today-field-label" aria-hidden="true">
+                優先度
+              </span>
+              <span
+                className="ui-segmented"
+                role="group"
+                aria-label={`「${task.title}」の優先度`}
+              >
+                {PRIORITY_OPTIONS.map((option) => (
+                  <button
+                    key={option.value}
+                    type="button"
+                    aria-pressed={priority === option.value}
+                    onClick={() => onPriority(task, option.value)}
+                  >
+                    {option.label}
+                  </button>
+                ))}
+              </span>
+            </div>
+          </div>
 
-          <label className="today-deadline">
-            タスク開始日:
-            {dateInput('start', task.scheduledStartDate, 'タスク開始日')}
-          </label>
-          <label className="today-deadline">
-            達成予定日:
-            {dateInput('end', task.scheduledEndDate, '達成予定日')}
-          </label>
-          <label className="today-deadline">
-            完了締め切り:
-            {dateInput('deadline', task.deadlineDate, '完了締め切り')}
-          </label>
-          <span className="today-priority">
-            優先度:
-            <span
-              className="today-priority-seg"
-              role="group"
-              aria-label={`「${task.title}」の優先度`}
-            >
-              {PRIORITY_OPTIONS.map((option) => (
-                <button
-                  key={option.value}
-                  type="button"
-                  className={`today-priority-button today-priority-${option.value}${
-                    priority === option.value ? ' selected' : ''
-                  }`}
-                  aria-pressed={priority === option.value}
-                  onClick={() => onPriority(task, option.value)}
-                >
-                  {option.label}
-                </button>
-              ))}
-            </span>
-          </span>
-
-          <div className="today-detail-manage">
+          <div className="today-detail-actions">
             {isParentRow && (
               <>
                 <button
                   type="button"
-                  className="ui-button ui-button-strong today-small-button"
-                  aria-label={`「${task.title}」をAI分割`}
+                  className="ui-text-button"
                   disabled={split.status !== 'idle'}
                   onClick={() => void startSplit()}
                 >
-                  {split.status === 'loading' ? '分割中…' : 'AI分割'}
+                  <Icon name="sparkle" />
+                  {split.status === 'loading'
+                    ? '分けています…'
+                    : '小さく分ける'}
                 </button>
                 <button
                   type="button"
-                  className="ui-button today-small-button"
-                  aria-label={`「${task.title}」に小タスクを手動で追加`}
+                  className="ui-text-button"
                   onClick={() =>
                     setSubtaskAdd(
                       (current) => current ?? { title: '', description: '' },
                     )
                   }
                 >
-                  ＋ 小タスクを追加
+                  <Icon name="plus" />
+                  小タスクを追加
                 </button>
               </>
             )}
             {!isEditing && (
               <button
                 type="button"
-                className="ui-button today-small-button"
-                aria-label={`「${task.title}」を編集`}
+                className="ui-text-button"
                 onClick={() => onEditStart(task)}
               >
-                タスクを編集
+                <Icon name="edit" />
+                名前とメモを編集
               </button>
             )}
             <button
               type="button"
-              className="ui-button today-small-button"
-              aria-label={`「${task.title}」を削除`}
+              className="ui-text-button ui-danger today-delete"
               onClick={() => {
                 splitSeqRef.current += 1
                 setSplit({ status: 'idle' })
                 onDelete(task)
               }}
             >
+              <Icon name="trash" />
               削除
             </button>
           </div>
@@ -639,20 +633,23 @@ function TaskRow({
                 e.preventDefault()
                 void submitSubtaskAdd()
               }}
+              onKeyDown={(e) => {
+                if (e.key === 'Escape') setSubtaskAdd(null)
+              }}
             >
               <input
-                className="ui-input today-edit-input"
+                className="ui-input"
                 value={subtaskAdd.title}
                 maxLength={TASK_TITLE_MAX_LENGTH}
                 onChange={(e) =>
                   setSubtaskAdd({ ...subtaskAdd, title: e.target.value })
                 }
                 placeholder="小タスクを入力"
-                aria-label="追加する小タスクのタイトル"
+                aria-label="追加する小タスク"
                 autoFocus
               />
               <textarea
-                className="ui-input today-edit-description"
+                className="ui-input"
                 rows={2}
                 value={subtaskAdd.description}
                 maxLength={TASK_DESCRIPTION_MAX_LENGTH}
@@ -660,19 +657,19 @@ function TaskRow({
                   setSubtaskAdd({ ...subtaskAdd, description: e.target.value })
                 }
                 placeholder="手順やメモ（任意）"
-                aria-label="追加する小タスクの詳細説明"
+                aria-label="追加する小タスクのメモ"
               />
-              <div className="today-actions">
+              <div className="ui-actions">
                 <button
                   type="submit"
-                  className="ui-button ui-button-strong today-small-button"
+                  className="ui-button ui-button-strong"
                   disabled={savingSubtask || subtaskAdd.title.trim() === ''}
                 >
                   追加
                 </button>
                 <button
                   type="button"
-                  className="ui-button today-small-button"
+                  className="ui-text-button"
                   onClick={() => setSubtaskAdd(null)}
                 >
                   キャンセル
@@ -682,21 +679,19 @@ function TaskRow({
           )}
 
           {split.status === 'editing' && (
-            <div className="today-split">
-              <SplitCandidateEditor
-                drafts={split.drafts}
-                failureMessage={split.failureMessage}
-                busy={savingSplit}
-                allowEmpty={false}
-                confirmLabel="小タスクとして追加"
-                onChange={(drafts) => setSplit({ ...split, drafts })}
-                onConfirm={() => void confirmSplit(split.drafts)}
-                onCancel={() => {
-                  splitSeqRef.current += 1
-                  setSplit({ status: 'idle' })
-                }}
-              />
-            </div>
+            <SplitCandidateEditor
+              drafts={split.drafts}
+              failureMessage={split.failureMessage}
+              busy={savingSplit}
+              allowEmpty={false}
+              confirmLabel="小タスクを追加"
+              onChange={(drafts) => setSplit({ ...split, drafts })}
+              onConfirm={() => void confirmSplit(split.drafts)}
+              onCancel={() => {
+                splitSeqRef.current += 1
+                setSplit({ status: 'idle' })
+              }}
+            />
           )}
         </div>
       )}
@@ -704,7 +699,11 @@ function TaskRow({
   )
 }
 
-export default function TodayPage() {
+type TodayPageProps = {
+  onNavigate: (page: Page) => void
+}
+
+export default function TodayPage({ onNavigate }: TodayPageProps) {
   const { status, tasks, praiseRecords, errorMessage } = useAppData()
   const todayKey = useToday()
   // 表示を待っている褒め言葉。先頭を表示し、評価を選ぶ（または Esc/背景クリック）と次へ進む
@@ -872,60 +871,78 @@ export default function TodayPage() {
     }
   }
 
+  const allDone = totalUnits > 0 && progress === 100
+  const progressText =
+    totalSubtasks > 0
+      ? `${totalUnits}件中${completedUnits}件完了（小タスク${totalSubtasks}件中${completedSubtasks}件）`
+      : `${totalUnits}件中${completedUnits}件完了`
+
   return (
     <main className="page today-page">
       <header className="page-header">
         <h1>今日のタスク</h1>
+        <span className="page-header-meta">{formatMonthDayLong(todayKey)}</span>
       </header>
 
-      <div className="ui-box today-progress-card">
-        <div className="today-progress-meta">
-          <span className="today-progress-label">今日の積み重ね</span>
-          <span className="today-progress-text">
-            {totalUnits === 0
-              ? '0%'
-              : totalSubtasks > 0
-                ? `タスク ${completedUnits}/${totalUnits}（小タスク ${completedSubtasks}/${totalSubtasks}）・ ${progress}%`
-                : `${completedUnits} / ${totalUnits} 件完了（${progress}%）`}
-          </span>
-        </div>
-        <div
-          className="today-progress-track"
-          role="progressbar"
-          aria-valuenow={progress}
-          aria-valuemin={0}
-          aria-valuemax={100}
-          aria-label="今日のタスクの進捗"
-        >
+      {totalUnits > 0 && (
+        <div className={allDone ? 'today-progress is-done' : 'today-progress'}>
           <div
-            className="today-progress-fill"
-            style={{ width: `${progress}%` }}
-          />
+            className="today-progress-track"
+            role="progressbar"
+            aria-valuenow={progress}
+            aria-valuemin={0}
+            aria-valuemax={100}
+            aria-valuetext={`${progress}%（${progressText}）`}
+            aria-label="今日の積み重ね"
+          >
+            <div
+              className="today-progress-fill"
+              style={{ width: `${progress}%` }}
+            />
+          </div>
+          <p className="today-progress-text" aria-hidden="true">
+            {allDone ? (
+              '今日の分はすべて完了'
+            ) : (
+              <>
+                <strong>{completedUnits}</strong> / {totalUnits} 完了
+              </>
+            )}
+          </p>
         </div>
-      </div>
+      )}
 
       {actionError && (
-        <p className="today-error" role="alert">
+        <p className="ui-error" role="alert">
           {actionError}
         </p>
       )}
 
       {status === 'loading' ? (
-        <p className="today-empty">読み込み中…</p>
+        <p className="ui-empty">読み込み中…</p>
       ) : status === 'error' ? (
-        <p className="today-error" role="alert">
+        <p className="ui-error" role="alert">
           {errorMessage}
         </p>
       ) : rows.length === 0 ? (
-        <p className="today-empty">
-          今日のタスクはありません。「タスク追加」でタスク開始日や完了締め切りを今日にすると、ここに並びます。
-        </p>
+        <div className="today-empty">
+          <p>今日やることを追加すると、ここに並びます。</p>
+          <button
+            type="button"
+            className="ui-button ui-button-strong"
+            onClick={() => onNavigate('add')}
+          >
+            <Icon name="plus" />
+            タスクを追加
+          </button>
+        </div>
       ) : (
         <ul className="today-list">
           {displayRows.map((row) => (
             <TaskRow
               key={row.task.id}
               row={row}
+              today={todayKey}
               editingDraft={editing?.id === row.task.id ? editing : null}
               onToggle={handleToggle}
               onEditStart={startEdit}
@@ -950,7 +967,7 @@ export default function TodayPage() {
       >
         <p className="today-praise-message">{shownPraise?.message}</p>
         <p id="today-praise-rating-prompt" className="today-praise-prompt">
-          この褒め言葉はどうでしたか？（選ぶと閉じます）
+          この褒め言葉はどうでしたか？
         </p>
         <div
           className="today-praise-rating"
@@ -969,7 +986,7 @@ export default function TodayPage() {
           ))}
         </div>
         <p className="today-praise-caption">
-          あなた自身ではなく、褒め言葉への評価です（マイページからいつでも変更できます）。
+          あなた自身ではなく、褒め言葉への評価です。マイページでいつでも変えられます。
         </p>
       </PraiseModal>
     </main>

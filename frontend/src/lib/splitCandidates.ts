@@ -57,9 +57,9 @@ export function splitFailureMessage(
 ): string {
   const detail =
     reason === 'timeout'
-      ? 'AIの応答に時間がかかりすぎました。'
-      : 'AIで分割できませんでした。'
+      ? '時間内に分けられませんでした。'
+      : 'うまく分けられませんでした。'
   return forNewTask
-    ? `${detail}小タスクを手動で追加するか、親タスクだけを登録してください。`
-    : `${detail}小タスクを手動で追加できます。`
+    ? `${detail}小タスクを自分で追加するか、このまま追加できます。`
+    : `${detail}小タスクを自分で追加できます。`
 }

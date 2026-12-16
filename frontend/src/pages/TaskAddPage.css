@@ -1,304 +1,406 @@
-/* タスク追加画面（TaskAddPage）専用のスタイル。クラス名は task-add- で始める。 */
+/* タスク画面（TaskAddPage）専用のスタイル。クラス名は task-add- で始める。 */
 
 .task-add-page {
   overflow-wrap: anywhere;
 }
 
+/* 入力欄（淡い面でひとまとまりにし、主操作だけを強調する） */
 .task-add-composer {
   display: grid;
-  gap: 14px;
-  margin-bottom: 24px;
-}
-
-.task-add-entry-row {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
   gap: 10px;
+  padding: 16px;
+  border-radius: 16px;
+  background: var(--ui-panel);
 }
 
-.task-add-entry-input {
-  flex: 1 1 260px;
-  font-size: 0.98rem;
-}
-
-.task-add-entry-buttons {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-}
-
-.task-add-description-field {
-  display: grid;
-  gap: 5px;
+.task-add-title-input {
+  width: 100%;
+  min-height: 48px;
+  font-size: 1.05rem;
 }
 
 .task-add-description-input {
   width: 100%;
-  resize: vertical;
-  font-size: 0.9rem;
-  line-height: 1.5;
+  font-size: 0.92rem;
 }
 
-.task-add-fields {
+.task-add-dates {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
-  gap: 10px 14px;
-  padding-top: 4px;
+  gap: 8px;
 }
 
-.task-add-field {
-  display: grid;
-  min-width: 0;
-  gap: 4px;
-}
-
-.task-add-field-label {
-  color: var(--ui-muted);
-  font-size: 0.82rem;
-  font-weight: 600;
-}
-
-.task-add-meta-input {
-  width: 100%;
-}
-
-.task-add-detail .task-add-meta-input {
-  width: 164px;
-}
-
-.task-add-help,
-.task-add-empty {
-  color: var(--ui-muted);
-  font-size: 0.82rem;
-}
-
-.task-add-help {
-  margin: 0;
-}
-
-.task-add-section-title {
-  margin: 0 0 12px;
-  font-size: 1.1rem;
-}
-
-.task-add-list,
-.task-add-subtasks {
-  display: grid;
-  min-width: 0;
-  margin: 0;
-  padding: 0;
-  gap: 10px;
-  list-style: none;
-}
-
-.task-add-group {
-  min-width: 0;
-}
-
-.task-add-row {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: flex-start;
-  min-width: 0;
-  gap: 8px 10px;
-  border: 1.5px solid var(--ui-border);
-  border-radius: 10px;
-  padding: 10px 14px;
-  background: var(--surface);
-}
-
-.task-add-parent-box {
-  border: 1.5px solid var(--ui-border);
-  border-radius: 12px;
-  background: var(--surface);
-  padding: 12px 16px;
-  box-shadow: 0 1px 3px rgba(28, 84, 110, 0.04);
-}
-
-.task-add-row-parent {
-  border: none;
-  border-radius: 0;
-  padding: 0;
-  background: transparent;
-}
-
-.task-add-toggle {
-  appearance: none;
-  -webkit-appearance: none;
-  background: transparent;
-  border: none;
-  border-radius: 6px;
-  padding: 4px 6px;
-  margin-top: 1px;
-  font-size: 0.85rem;
-  color: var(--ui-muted);
-  cursor: pointer;
-  flex-shrink: 0;
-}
-
-.task-add-toggle:hover {
-  background: var(--ui-panel);
-  color: var(--text);
-}
-
-.task-add-title-block {
-  flex: 1 1 200px;
-  min-width: 0;
-}
-
-.task-add-title {
-  display: block;
-  font-weight: 600;
-}
-
-.task-add-title.completed {
-  text-decoration: line-through;
+.task-add-dates-toggle {
+  justify-self: start;
+  margin-left: -6px;
   color: var(--ui-muted);
   font-weight: 500;
 }
 
-.task-add-description {
-  margin: 3px 0 0;
-  color: var(--ui-muted);
-  font-size: 0.84rem;
-  line-height: 1.5;
-  white-space: pre-wrap;
+@media (hover: hover) {
+  .task-add-dates-toggle:hover:not(:disabled) {
+    color: var(--ui-line);
+  }
 }
 
-.task-add-pills {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 6px;
+.task-add-date-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
 }
 
-.task-add-actions {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
+.task-add-date-field {
+  display: grid;
+  gap: 3px;
   min-width: 0;
-  gap: 6px;
-  margin-left: auto;
-}
-
-.task-add-small-button {
-  padding: 4px 10px;
+  color: var(--ui-muted);
   font-size: 0.8rem;
 }
 
-.task-add-edit-form {
-  display: grid;
-  flex: 1 1 100%;
-  min-width: 0;
-  gap: 8px;
-}
-
-.task-add-edit-input {
+.task-add-date-field .ui-input {
   width: 100%;
 }
 
-.task-add-edit-description {
-  width: 100%;
-  resize: vertical;
-  font-size: 0.86rem;
-}
-
-.task-add-edit-dates {
+.task-add-submit {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 10px 14px;
+  justify-content: space-between;
+  gap: 10px 16px;
+  padding-top: 2px;
 }
 
-.task-add-edit-date {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  font-size: 0.84rem;
-  color: var(--ui-muted);
-}
-
-.task-add-split {
-  margin: 0 0 24px;
-}
-
-.task-add-error {
-  margin: 4px 0;
-  color: var(--ui-danger);
-  font-size: 0.875rem;
-  font-weight: 600;
-}
-
-/* ▼ で開く詳細 */
-.task-add-detail {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 12px 16px;
-  margin-top: 12px;
-  padding-top: 12px;
-  padding-left: 30px;
-  border-top: 1px solid var(--border);
-  color: var(--ui-muted);
-  font-size: 0.86rem;
-}
-
-.task-add-detail .task-add-subtasks {
-  flex-basis: 100%;
-  margin: 4px 0 0;
-  padding: 0;
-}
-
-.task-add-detail .task-add-row {
-  background: var(--ui-panel);
-}
-
-.task-add-detail .task-add-split {
-  flex-basis: 100%;
+.task-add-privacy {
+  flex: 1 1 260px;
   margin: 0;
+  color: var(--ui-muted);
+  font-size: 0.78rem;
+  line-height: 1.5;
 }
 
-.task-add-manual-add {
+.task-add-submit-buttons {
+  display: flex;
+  gap: 8px;
   margin-left: auto;
 }
 
-.task-add-child-form {
-  flex-basis: 100%;
-  display: grid;
-  gap: 8px;
-  padding: 10px 12px;
+.task-add-submit-buttons .ui-button-strong {
+  min-width: 6.5em;
+}
+
+.task-add-status:empty {
+  display: none;
+}
+
+.task-add-status {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
+  color: var(--ui-success);
+  font-size: 0.88rem;
+  font-weight: 600;
+}
+
+.task-add-split {
+  margin-top: 16px;
+}
+
+/* 一覧（区切り線で並べ、行そのものを開閉ボタンにする） */
+.task-add-list {
+  margin: 0;
+  padding: 0;
+  border-top: 1px solid var(--ui-divider);
+  list-style: none;
+}
+
+.task-add-item {
+  border-bottom: 1px solid var(--ui-divider);
+}
+
+.task-add-row-toggle {
+  appearance: none;
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  width: 100%;
+  min-height: 52px;
+  padding: 12px 10px;
+  border: 0;
   border-radius: 10px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+@media (hover: hover) {
+  .task-add-row-toggle:hover {
+    background: var(--ui-panel);
+  }
+}
+
+.task-add-row-toggle:focus-visible {
+  outline: 2px solid var(--ui-line);
+  outline-offset: -2px;
+}
+
+.task-add-row-toggle .ui-chevron {
+  margin-top: 3px;
+}
+
+.task-add-row-text {
+  display: grid;
+  flex: 1;
+  gap: 1px;
+  min-width: 0;
+}
+
+.task-add-title {
+  font-weight: 600;
+}
+
+.task-add-star {
+  display: inline-flex;
+  margin-right: 5px;
+  color: var(--ui-priority);
+  vertical-align: -0.12em;
+}
+
+.task-add-meta {
+  color: var(--ui-muted);
+  font-size: 0.82rem;
+}
+
+.task-add-row-description {
+  display: -webkit-box;
+  overflow: hidden;
+  color: var(--ui-muted);
+  font-size: 0.84rem;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 1;
+  line-clamp: 1;
+}
+
+/* 開いたときの詳細 */
+.task-add-detail {
+  display: grid;
+  gap: 14px;
+  margin: 0 0 12px;
+  padding: 14px 16px;
+  border-radius: 12px;
   background: var(--ui-panel);
 }
 
-.task-add-child-input {
-  width: 100%;
+.task-add-detail-description {
+  margin: 0;
+  font-size: 0.9rem;
+  white-space: pre-wrap;
+}
+
+.task-add-fields {
+  display: grid;
+  gap: 10px;
+}
+
+.task-add-field {
+  display: grid;
+  grid-template-columns: 4em minmax(0, 1fr);
+  align-items: center;
+  gap: 8px;
+}
+
+.task-add-field-label {
+  color: var(--ui-muted);
+  font-size: 0.84rem;
+}
+
+.task-add-field-control {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  color: var(--ui-muted);
+}
+
+.task-add-date-input {
+  width: 10.5em;
+  padding-block: 5px;
+}
+
+.task-add-detail-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px 4px;
+  margin: 0 -10px;
+}
+
+.task-add-delete {
+  margin-left: auto;
+}
+
+/* 小タスク */
+.task-add-children {
+  margin: 0;
+  padding: 0;
+  border-top: 1px solid var(--ui-divider);
+  list-style: none;
+}
+
+.task-add-child {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 6px 0;
+  border-bottom: 1px solid var(--ui-divider);
+}
+
+.task-add-child-mark {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+  margin-top: 11px;
+  border: 1.5px solid var(--ui-border);
+  border-radius: 50%;
+  color: #fff;
+  font-size: 0.7rem;
+}
+
+.task-add-child.is-completed .task-add-child-mark {
+  border-color: var(--ui-success);
+  background: var(--ui-success);
+}
+
+.task-add-child-text {
+  display: grid;
+  flex: 1;
+  min-width: 0;
+  padding: 8px 0;
+}
+
+.task-add-child-title {
+  font-size: 0.94rem;
+}
+
+.task-add-child.is-completed .task-add-child-title {
+  color: var(--ui-muted);
+  text-decoration: line-through;
 }
 
 .task-add-child-description {
-  width: 100%;
-  resize: vertical;
-  font-size: 0.84rem;
+  color: var(--ui-muted);
+  font-size: 0.8rem;
+  white-space: pre-wrap;
 }
 
 .task-add-child-actions {
   display: flex;
+  flex: none;
+}
+
+.task-add-edit-form {
+  display: grid;
+  flex: 1;
   gap: 8px;
+  min-width: 0;
+  padding: 10px 0;
 }
 
-.task-add-detail-date {
-  display: flex;
+.task-add-edit-form .task-add-date-grid {
+  margin-top: 2px;
+}
+
+/* 完了したタスク（折りたたみ） */
+.task-add-done {
+  margin-top: 20px;
+}
+
+.task-add-done > summary {
+  display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: 8px;
+  min-height: var(--hit);
+  padding: 4px 10px;
+  margin-left: -10px;
+  border-radius: 8px;
+  color: var(--ui-muted);
+  font-weight: 600;
+  list-style: none;
+  cursor: pointer;
 }
 
-@media (max-width: 720px) {
-  .task-add-detail {
-    padding-left: 8px;
+.task-add-done > summary::-webkit-details-marker {
+  display: none;
+}
+
+@media (hover: hover) {
+  .task-add-done > summary:hover {
+    background: var(--ui-panel);
+    color: var(--text);
+  }
+}
+
+.task-add-done > summary:focus-visible {
+  outline: 2px solid var(--ui-line);
+  outline-offset: 2px;
+}
+
+.task-add-done[open] > summary .ui-chevron {
+  transform: rotate(180deg);
+}
+
+.task-add-done-count {
+  font-variant-numeric: tabular-nums;
+  font-weight: 400;
+}
+
+.task-add-done > .task-add-list {
+  margin-top: 8px;
+}
+
+.task-add-done .task-add-title {
+  color: var(--ui-muted);
+  font-weight: 500;
+  text-decoration: line-through;
+}
+
+@media (max-width: 599.98px) {
+  .task-add-composer {
+    padding: 12px;
+    border-radius: 14px;
   }
 
-  .task-add-detail .task-add-meta-input {
-    width: 152px;
+  .task-add-date-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .task-add-submit-buttons {
+    flex: 1 1 100%;
+  }
+
+  .task-add-submit-buttons .ui-button {
+    flex: 1;
+  }
+
+  .task-add-detail {
+    padding: 14px;
+  }
+
+  .task-add-field {
+    grid-template-columns: 1fr;
+    gap: 4px;
+  }
+
+  .task-add-date-input {
+    width: 100%;
+  }
+
+  /* 開始日〜終了日は横に並べて、範囲であることを形で示す */
+  .task-add-field-control {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
   }
 }
