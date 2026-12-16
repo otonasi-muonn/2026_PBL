@@ -189,6 +189,21 @@ describe('parseRsesScoreResponse', () => {
       { itemScores: [5, ...Array(9).fill(3)], totalScore: 32 },
     ],
     ['合計の不一致', { itemScores: Array(10).fill(3), totalScore: 31 }],
+    [
+      '整数でない値（2.5）',
+      { itemScores: [2.5, 3.5, ...Array(8).fill(3)], totalScore: 30 },
+    ],
+    [
+      '文字列の値（"3"）',
+      { itemScores: ['3', ...Array(9).fill(3)], totalScore: 30 },
+    ],
+    ['整数でない合計', { itemScores: Array(10).fill(3), totalScore: 30.5 }],
+    ['文字列の合計', { itemScores: Array(10).fill(3), totalScore: '30' }],
+    ['応答が null', null],
+    ['応答が配列', [validRsesResponse]],
+    ['応答が文字列', 'ok'],
+    ['itemScores が欠けている', { totalScore: 30 }],
+    ['totalScore が欠けている', { itemScores: Array(10).fill(3) }],
   ])('仕様に合わない応答（%s）は null', (_, data) => {
     expect(parseRsesScoreResponse(data)).toBeNull()
   })
