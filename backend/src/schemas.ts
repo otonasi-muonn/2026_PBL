@@ -139,6 +139,57 @@ export const rsesOutputSchema = z
     },
   )
 
+// RSES-Jの回答の記録 (Workerで採点し，GAS経由でスプレッドシートに1回答1行で書き込む)
+
+export const RSES_RECORD_SCHEMA_VERSION = 1
+export const RSES_RECORD_KIND = 'rses-j-response'
+// UTC-12:00 ~ UTC+14:00
+const UTC_OFFSET_MINUTES_MIN = -12 * 60
+const UTC_OFFSET_MINUTES_MAX = 14 * 60
+
+const RESPONSE_ID_MESSAGE = 'responseId はUUIDで入力してください'
+const PARTICIPANT_ID_MESSAGE = 'participantId はUUIDで入力してください'
+const ANSWERED_AT_MESSAGE =
+  'answeredAt はUTC ISO 8601形式で入力してください'
+const UTC_OFFSET_MESSAGE = `utcOffsetMinutes は ${UTC_OFFSET_MINUTES_MIN}~${UTC_OFFSET_MINUTES_MAX} の整数で入力してください`
+
+// アプリの動作モード (開発中に作ったデータを分析時に除外するため)
+export const appModeSchema = z.enum(['production', 'development'], {
+  message: 'appMode は production / development のいずれかを指定してください',
+})
+
+// 入力値のルール (フロントエンド -> Worker)
+// 得点はクライアントから受け取らず，Worker が `answers` から計算する
+export const rsesSubmissionInputSchema = rsesInputSchema.extend({
+  // 回答1回ごとの ID．再送されてもGAS側で同じ行を2回書かないために使う
+  responseId: z.uuid(RESPONSE_ID_MESSAGE),
+  // 端末ごとの参加者ID (`frontend/src/lib/participant.ts`)
+  participantId: z.uuid(PARTICIPANT_ID_MESSAGE),
+  // 「回答を完了する」を押した日時 (端末の時間)．Z付きのUTCだけを許容
+  answeredAt: z.iso.datetime(ANSWERED_AT_MESSAGE),
+  // 端末のタイムゾーン (`-new Date().getTimezoneOffset()`)
+  utcOffsetMinutes: z
+    .int(UTC_OFFSET_MESSAGE)
+    .min(UTC_OFFSET_MINUTES_MIN, UTC_OFFSET_MESSAGE)
+    .max(UTC_OFFSET_MINUTES_MAX, UTC_OFFSET_MESSAGE),
+  appMode: appModeSchema,
+})
+
+// GASからの返却値のルール
+// GASのWebアプリはエラーでも 200 を返すため，成否は本文の `ok` で判断する
+export const gasWriteResponseSchema = z.discriminatedUnion('ok', [
+  z.object({
+    ok: z.literal(true),
+    // 同じ `responseId` の行がすでにあり，書き込まなかった
+    duplicate: z.boolean(),
+  }),
+  z.object({
+    ok: z.literal(false),
+    // `unauthorized / invalid_input / internal_error` など．ログに残すだけなので文字列で受ける
+    error: z.string(),
+  }),
+])
+
 export type Tone = z.infer<typeof toneSchema>
 export type PraiseInput = z.infer<typeof praiseInputSchema>
 export type PraiseOutput = z.infer<typeof praiseOutputSchema>
@@ -150,3 +201,23 @@ export type SplitOutput = z.infer<typeof splitOutputSchema>
 export type RsesAnswer = z.infer<typeof rsesAnswerSchema>
 export type RsesInput = z.infer<typeof rsesInputSchema>
 export type RsesOutput = z.infer<typeof rsesOutputSchema>
+
+export type AppMode = z.infer<typeof appModeSchema>
+export type RsesSubmissionInput = z.infer<typeof rsesSubmissionInputSchema>
+export type GasWriteResponse = z.infer<typeof gasWriteResponseSchema>
+
+// スプレッドシートの1行分 (Worker -> GAS)．
+// Workerが組み立てるので型だけ定義する
+// GAS側で `itemScores` を item1~item10 の列に展開し，受信日時の列を足す
+export type RsesRecord = RsesSubmissionInput &
+  RsesOutput & {
+    schemaVersion: typeof RSES_RECORD_SCHEMA_VERSION
+    kind: typeof RSES_RECORD_KIND
+  }
+
+// GASへの送信本文 (Worker -> GAS)
+// `doPost(e)` ではリクエストヘッダーを読めないため，共有シークレットは本文に入れる
+export type GasWriteRequest = {
+  token: string
+  record: RsesRecord
+}
