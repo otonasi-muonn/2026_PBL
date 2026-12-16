@@ -33,6 +33,7 @@ import { compareActiveTasks, priorityOf } from '../lib/taskSelectors'
 import type { TodayRow } from '../lib/todayRules'
 import {
   isProgressPraiseMilestone,
+  isTodayRowCompleted,
   selectTodayRows,
   summarizeTodayProgress,
   todayProgressTasks,
@@ -102,7 +103,7 @@ function TaskRow({
   const { task, parent, children } = row
   const isParentRow = task.parentId === null
   const isEditing = editingDraft !== null
-  const completed = task.completedAt !== null
+  const completed = isTodayRowCompleted(row)
   const priority = priorityOf(task)
   const [expanded, setExpanded] = useState(false)
   // 小タスクのインライン編集（名前・詳細説明）
@@ -713,8 +714,10 @@ export default function TodayPage() {
 
   const rows = selectTodayRows(tasks, todayKey)
   // 未完了が上 → 優先度（最優先・通常・最低）→ 締切が近い順 → 元の順序
-  const displayRows = [...rows].sort((a, b) =>
-    compareActiveTasks(a.task, b.task),
+  const displayRows = [...rows].sort(
+    (a, b) =>
+      Number(isTodayRowCompleted(a)) - Number(isTodayRowCompleted(b)) ||
+      compareActiveTasks(a.task, b.task),
   )
   // 親タスク単位で均等配分し、小タスクがある親は小タスク間で均等分配した進捗率を計算する
   const {

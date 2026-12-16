@@ -400,7 +400,11 @@ export default function TaskAddPage() {
     const isParent = task.parentId === null
     const isEditing = editing?.id === task.id
     const schedule = scheduleLabel(task)
-    const completed = task.completedAt !== null
+    const completed =
+      task.completedAt !== null &&
+      (!childSummary ||
+        childSummary.total === 0 ||
+        childSummary.done === childSummary.total)
     const isExpanded = isParent && expandedIds.has(task.id)
     const isParentSplitting =
       parentSplit.status === 'loading' && parentSplit.parentId === task.id

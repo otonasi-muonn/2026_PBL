@@ -183,6 +183,36 @@ describe('summarizeTodayProgress', () => {
     })
   })
 
+  test('変更前のデータで親が完了済みでも未完了の子タスクがある場合は、子の完了割合で進捗率を計算し完了済み親数に含めない', () => {
+    const tasks = [
+      task({
+        id: 'legacy-parent',
+        ...today,
+        completedAt: '2026-12-01T10:00:00.000Z',
+      }),
+      task({
+        id: 'c1',
+        parentId: 'legacy-parent',
+        sortOrder: 0,
+        completedAt: '2026-12-01T10:00:00.000Z',
+      }),
+      task({
+        id: 'c2',
+        parentId: 'legacy-parent',
+        sortOrder: 1,
+        completedAt: null,
+      }),
+    ]
+    const rows = selectTodayRows(tasks, TODAY)
+    expect(summarizeTodayProgress(rows)).toMatchObject({
+      percent: 50,
+      completedUnits: 0,
+      totalUnits: 1,
+      completedSubtasks: 1,
+      totalSubtasks: 2,
+    })
+  })
+
   test('タスクが0件のときは0%', () => {
     expect(summarizeTodayProgress([])).toEqual({
       percent: 0,

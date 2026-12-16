@@ -15,6 +15,7 @@ import {
   createTask,
   createTaskWithChildren,
   DELETED_DATA_RETENTION_DAYS,
+  getTask,
   hardDeleteTask,
   listAllTasksIncludingDeleted,
   listTaskActivities,
@@ -331,6 +332,106 @@ describe('完了と再開', () => {
     expect(tasks.find((t) => t.id === children[1].id)?.completedAt).toBeNull()
   })
 
+  test('未完了の子タスクをすべて個別に完了すると親も完了になり、親を取り消すと事前に完了していた子の記録は維持する', async () => {
+    const t0 = at('2026-12-01T09:00:00Z')
+    const t1 = at('2026-12-02T10:00:00Z')
+    const t2 = at('2026-12-02T11:00:00Z')
+    const { parent, children } = await createTaskWithChildren({ title: '親' }, [
+      { title: '子1' },
+      { title: '子2' },
+    ])
+    await completeTask(children[0].id, { now: t0 })
+    expect((await getTask(parent.id))?.completedAt).toBeNull()
+
+    await completeTask(children[1].id, { now: t1 })
+    expect((await getTask(parent.id))?.completedAt).toBe(t1.toISOString())
+
+    await reopenTask(parent.id, { now: t2 })
+    expect((await getTask(parent.id))?.completedAt).toBeNull()
+    expect((await getTask(children[0].id))?.completedAt).toBe(t0.toISOString())
+    expect((await getTask(children[1].id))?.completedAt).toBeNull()
+  })
+
+  test('完了済みの親に未完了の子タスクを追加すると、親は未完了に戻り既存の完了済みの子の記録は維持する', async () => {
+    const t0 = at('2026-12-01T09:00:00Z')
+    const t1 = at('2026-12-02T10:00:00Z')
+    const { parent, children } = await createTaskWithChildren(
+      { title: '親' },
+      [{ title: '既存の子' }],
+      { now: t0 },
+    )
+    await completeTask(parent.id, { now: t0 })
+    expect((await getTask(parent.id))?.completedAt).toBe(t0.toISOString())
+    expect((await getTask(children[0].id))?.completedAt).toBe(t0.toISOString())
+
+    const added = await addChildTasks(
+      parent.id,
+      [{ title: '後から追加した未完了の子' }],
+      { now: t1 },
+    )
+    expect((await getTask(parent.id))?.completedAt).toBeNull()
+    expect((await getTask(children[0].id))?.completedAt).toBe(t0.toISOString())
+    expect((await getTask(added[0].id))?.completedAt).toBeNull()
+  })
+
+  test('変更前の保存データ互換: 親が完了済みで未完了の子が残っている既存データでも、既存の達成記録を消さずに残りの子を一括完了できる', async () => {
+    const tOld = at('2026-12-01T09:00:00Z')
+    const tNow = at('2026-12-02T10:00:00Z')
+    const { parent, children } = await createTaskWithChildren(
+      { title: '旧仕様の親' },
+      [{ title: '旧完了の子' }, { title: '旧未完了の子' }],
+      { now: tOld },
+    )
+    // 旧仕様（親子の完了が独立・cascadedChildIds なし）で保存された状態を再現
+    const db = await getDb()
+    const tx = db.transaction(['tasks'], 'readwrite')
+    await tx.objectStore('tasks').put({
+      ...parent,
+      completedAt: tOld.toISOString(),
+      updatedAt: tOld.toISOString(),
+    })
+    await tx.objectStore('tasks').put({
+      ...children[0],
+      completedAt: tOld.toISOString(),
+      updatedAt: tOld.toISOString(),
+    })
+    await tx.done
+
+    const result = await completeTask(parent.id, { now: tNow })
+    expect(result.changed).toBe(true)
+    // 親と事前に完了していた子0の過去の完了日時は消えずに維持され、未完了だった子1だけが完了になる
+    expect((await getTask(parent.id))?.completedAt).toBe(tOld.toISOString())
+    expect((await getTask(children[0].id))?.completedAt).toBe(
+      tOld.toISOString(),
+    )
+    expect((await getTask(children[1].id))?.completedAt).toBe(
+      tNow.toISOString(),
+    )
+
+    // 変更前に親・子とも完了済み（cascadedChildIds なし）だった親を取り消しても、子の既存達成記録は消さない
+    const legacyDone = await createTaskWithChildren(
+      { title: '旧仕様で全完了の親' },
+      [{ title: '旧完了の子A' }],
+      { now: tOld },
+    )
+    const tx2 = db.transaction(['tasks'], 'readwrite')
+    await tx2.objectStore('tasks').put({
+      ...legacyDone.parent,
+      completedAt: tOld.toISOString(),
+    })
+    await tx2.objectStore('tasks').put({
+      ...legacyDone.children[0],
+      completedAt: tOld.toISOString(),
+    })
+    await tx2.done
+
+    await reopenTask(legacyDone.parent.id, { now: tNow })
+    expect((await getTask(legacyDone.parent.id))?.completedAt).toBeNull()
+    expect((await getTask(legacyDone.children[0].id))?.completedAt).toBe(
+      tOld.toISOString(),
+    )
+  })
+
   test('削除済みのタスクは完了できない', async () => {
     const created = await createTask({ title: 't' })
     await softDeleteTask(created.id)
@@ -435,7 +536,7 @@ describe('物理削除と完全削除', () => {
     })
     expect(result).toMatchObject({
       tasks: 2,
-      taskActivities: 1,
+      taskActivities: 2,
       praiseRecords: 1,
     })
     expect(await countAll()).toEqual({
@@ -449,7 +550,7 @@ describe('物理削除と完全削除', () => {
   test('完全削除は保持期間を待たずに、子・履歴・褒め記録まで消す', async () => {
     const { parent } = await seedFamilyWithHistory()
     const removed = await hardDeleteTask(parent.id)
-    expect(removed).toEqual({ tasks: 2, taskActivities: 1, praiseRecords: 1 })
+    expect(removed).toEqual({ tasks: 2, taskActivities: 2, praiseRecords: 1 })
     expect(await countAll()).toEqual({
       tasks: 0,
       taskActivities: 0,
@@ -480,7 +581,7 @@ describe('物理削除と完全削除', () => {
     const result = await purgeAllDeletedDataNow()
     expect(result).toEqual({
       tasks: 2,
-      taskActivities: 1,
+      taskActivities: 2,
       praiseRecords: 1,
       calendarEvents: 1,
     })

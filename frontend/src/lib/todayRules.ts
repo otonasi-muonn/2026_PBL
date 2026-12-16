@@ -66,12 +66,25 @@ export function todayProgressTasks(rows: TodayRow[]): Task[] {
 }
 
 /**
+ * 今日のタスク画面でその行が完了状態として扱われるか。
+ * 子タスクを持つ親は、親自身が完了済みかつ有効な子タスクがすべて完了済みのときのみ完了とする
+ * （変更前に保存された「親のみ完了・子が未完了」のデータで表示と進捗率が矛盾しないようにする）。
+ */
+export function isTodayRowCompleted(row: TodayRow): boolean {
+  return (
+    row.task.completedAt !== null &&
+    row.children.every((child) => child.completedAt !== null)
+  )
+}
+
+/**
  * 全体の進捗率を親タスク単位で均等配分し、子タスクがある親の割合は子タスク間で均等に分配する。
  * 例: 親タスク2件（各50%）で一方に子タスク5件がある場合、その子1件の完了で全体進捗が10%上昇する。
  */
 export function summarizeTodayProgress(rows: TodayRow[]): TodayProgressSummary {
   const unitRatios: number[] = []
   const standaloneChildGroups = new Map<string, Task[]>()
+  let completedUnits = 0
   let completedSubtasks = 0
   let totalSubtasks = 0
   let completedSteps = 0
@@ -81,6 +94,7 @@ export function summarizeTodayProgress(rows: TodayRow[]): TodayProgressSummary {
       if (row.children.length === 0) {
         const done = row.task.completedAt !== null ? 1 : 0
         unitRatios.push(done)
+        completedUnits += done
         completedSteps += done
       } else {
         const doneChildren = row.children.filter(
@@ -89,9 +103,13 @@ export function summarizeTodayProgress(rows: TodayRow[]): TodayProgressSummary {
         totalSubtasks += row.children.length
         completedSubtasks += doneChildren
         completedSteps += doneChildren
-        const ratio =
-          row.task.completedAt !== null ? 1 : doneChildren / row.children.length
-        unitRatios.push(ratio)
+        unitRatios.push(doneChildren / row.children.length)
+        if (
+          row.task.completedAt !== null &&
+          doneChildren === row.children.length
+        ) {
+          completedUnits += 1
+        }
       }
     } else {
       const group = standaloneChildGroups.get(row.task.parentId) ?? []
@@ -106,6 +124,9 @@ export function summarizeTodayProgress(rows: TodayRow[]): TodayProgressSummary {
     completedSubtasks += done
     completedSteps += done
     unitRatios.push(done / children.length)
+    if (done === children.length) {
+      completedUnits += 1
+    }
   }
 
   const totalUnits = unitRatios.length
@@ -123,9 +144,6 @@ export function summarizeTodayProgress(rows: TodayRow[]): TodayProgressSummary {
 
   const ratioSum = unitRatios.reduce((sum, r) => sum + r, 0)
   const rawPercent = (ratioSum / totalUnits) * 100
-  const completedUnits = unitRatios.filter(
-    (r) => r >= 1 - PROGRESS_EPSILON,
-  ).length
 
   return {
     percent: Math.round(rawPercent),
