@@ -1,23 +1,45 @@
 import { useEffect, useRef, useState } from 'react'
 import { useAppData } from '../hooks/useAppData'
 import { useToday } from '../hooks/useToday'
+import {
+  CALENDAR_EVENT_TITLE_MAX_LENGTH,
+  createCalendarEvent,
+  softDeleteCalendarEvent,
+  updateCalendarEvent,
+} from '../lib/calendarEventRepository'
 import { toUserMessage } from '../lib/dataErrors'
 import { addDays, formatMonthDay } from '../lib/dateUtils'
 import {
-  createTask,
   softDeleteTask,
   TASK_TITLE_MAX_LENGTH,
   updateTask,
 } from '../lib/taskRepository'
 import { isScheduledOn, tasksOnDate } from '../lib/taskSelectors'
+import type { CalendarEvent } from '../types/calendarEvent'
 import type { LocalDate, Task } from '../types/task'
 import './WeekPage.css'
 
 // 直近の予定画面。保存されているタスクのうち、予定期間がその日を含むか、
 // 締切がその日のタスクを日ごとに表示する（lib/taskSelectors.ts の tasksOnDate()）。
+// 列の空いているところを右クリックして追加するものは、タスクとは別の
+// 私的な予定（lib/calendarEventRepository.ts）として保存し、
+// 今日のタスクなどのタスク側の画面には表示しない。
 
-/** どの日のどのタスクのカードか（期間の予定は複数の日に出るため、日付も持つ） */
-type CardTarget = { date: LocalDate; taskId: string }
+/** どの日のどのカードか（期間のものは複数の日に出るため、日付も持つ） */
+type CardTarget = {
+  date: LocalDate
+  kind: 'task' | 'event'
+  id: string
+}
+
+/** 列に出すカード（タスクと私的な予定を同じ形で並べる） */
+type DayItem =
+  | { kind: 'task'; id: string; task: Task }
+  | { kind: 'event'; id: string; event: CalendarEvent }
+
+function itemTitle(item: DayItem): string {
+  return item.kind === 'task' ? item.task.title : item.event.title
+}
 
 /** 優先度順: 最優先 → 通常 → 最低。優先度が無いタスクは通常として扱う */
 function priorityRank(task: Task): number {
@@ -33,12 +55,17 @@ function compareByPriority(a: Task, b: Task): number {
   )
 }
 
-function isSameCard(target: CardTarget | null, date: LocalDate, id: string) {
-  return target?.date === date && target.taskId === id
+function isSameCard(
+  target: CardTarget | null,
+  date: LocalDate,
+  kind: CardTarget['kind'],
+  id: string,
+) {
+  return target?.date === date && target.kind === kind && target.id === id
 }
 
 export default function WeekPage() {
-  const { status, tasks, errorMessage } = useAppData()
+  const { status, tasks, calendarEvents, errorMessage } = useAppData()
   const today = useToday()
   // 各列の中身（日付の下）の要素。はみ出したときのスクロールに使う
   const bodyRefs = useRef(new Map<string, HTMLElement>())
@@ -51,7 +78,7 @@ export default function WeekPage() {
     date: LocalDate
     title: string
   } | null>(null)
-  // 右クリックされたタスクのカード（その場に編集・削除ボタンを出す）
+  // 右クリックされたカード（その場に編集・削除ボタンを出す）
   const [menuTarget, setMenuTarget] = useState<CardTarget | null>(null)
   const [editing, setEditing] = useState<
     (CardTarget & { title: string }) | null
@@ -107,10 +134,12 @@ export default function WeekPage() {
 
   const startEdit = () => {
     if (!menuTarget) return
-    setEditing({
-      ...menuTarget,
-      title: tasks.find((task) => task.id === menuTarget.taskId)?.title ?? '',
-    })
+    const target = menuTarget
+    const title =
+      target.kind === 'task'
+        ? (tasks.find((task) => task.id === target.id)?.title ?? '')
+        : (calendarEvents.find((event) => event.id === target.id)?.title ?? '')
+    setEditing({ ...target, title })
     setMenuTarget(null)
   }
 
@@ -118,30 +147,40 @@ export default function WeekPage() {
     const draft = editing
     if (!draft || !draft.title.trim()) return
     void runSave(async () => {
-      await updateTask(draft.taskId, { title: draft.title })
+      // タスクの編集はタスク側の保存で、開いている他の画面にも反映される
+      if (draft.kind === 'task') {
+        await updateTask(draft.id, { title: draft.title })
+      } else {
+        await updateCalendarEvent(draft.id, { title: draft.title })
+      }
       setEditing((current) => (current === draft ? null : current))
     })
   }
 
-  const deleteTask = () => {
+  const deleteItem = () => {
     if (!menuTarget) return
-    const { taskId } = menuTarget
+    const { kind, id } = menuTarget
     setMenuTarget(null)
-    // 親を削除すると、子も一緒に削除される（論理削除）
     void runSave(async () => {
-      await softDeleteTask(taskId)
+      if (kind === 'task') {
+        // 親を削除すると、子も一緒に削除される（論理削除）
+        await softDeleteTask(id)
+      } else {
+        await softDeleteCalendarEvent(id)
+      }
     })
   }
 
-  // その日を予定日とするタスクとして登録する（他の画面にも表示される）
-  const addTask = () => {
+  // その日の私的な予定として登録する（タスクではないので、
+  // 今日のタスクなどのタスク側の画面には表示されない）
+  const addEvent = () => {
     const form = addForm
     if (!form || !form.title.trim()) return
     void runSave(async () => {
-      await createTask({
+      await createCalendarEvent({
         title: form.title,
-        scheduledStartDate: form.date,
-        scheduledEndDate: form.date,
+        startDate: form.date,
+        endDate: form.date,
       })
       setAddForm((current) => (current === form ? null : current))
     })
@@ -151,7 +190,7 @@ export default function WeekPage() {
     <main className="page week-page">
       <h1>今週の予定</h1>
       <p className="ui-note">
-        予定日（期間を含む）または締切がその日のタスクを表示します。列の空いているところを右クリックするとその日に予定するタスクを追加でき、タスクを右クリックすると編集・削除できます。
+        予定日（期間を含む）または締切がその日のタスクと、その日の私的な予定を表示します。列の空いているところを右クリックするとその日の予定を追加でき（今日のタスクには表示されません）、カードを右クリックすると編集・削除できます。
       </p>
       {actionError && (
         <p className="week-error" role="alert">
@@ -167,12 +206,32 @@ export default function WeekPage() {
       <ul className="week-grid" role="list">
         {days.map((date) => {
           const dayTasks = [...tasksOnDate(tasks, date)].sort(compareByPriority)
+          // 私的な予定は期間（開始日〜終了日）にその日が含まれるものを出す
+          const dayEvents = calendarEvents
+            .filter((event) => event.startDate <= date && date <= event.endDate)
+            .sort((a, b) =>
+              a.createdAt === b.createdAt
+                ? a.id.localeCompare(b.id)
+                : a.createdAt.localeCompare(b.createdAt),
+            )
+          const dayItems: DayItem[] = [
+            ...dayTasks.map((task): DayItem => ({
+              kind: 'task',
+              id: task.id,
+              task,
+            })),
+            ...dayEvents.map((event): DayItem => ({
+              kind: 'event',
+              id: event.id,
+              event,
+            })),
+          ]
           const isToday = date === today
           const isAdding = addForm?.date === date
           // フォームや編集/削除ボタンが開いている間は、その高さの分も
           // 件数に数えて表示する文字数を絞り、枠に収まりやすくする
           const effectiveCount =
-            dayTasks.length +
+            dayItems.length +
             (isAdding ? 3 : 0) +
             (editing?.date === date ? 3 : 0) +
             (menuTarget?.date === date ? 2 : 0)
@@ -191,7 +250,7 @@ export default function WeekPage() {
               className={`ui-box week-column${densityClass}`}
               aria-current={isToday ? 'date' : undefined}
               onContextMenu={(e) => {
-                // タスクのカードの上はカード側のメニュー、入力フォームの上は
+                // カードの上はカード側のメニュー、入力フォームの上は
                 // ブラウザ標準の右クリックメニューを使う
                 if (
                   (e.target as HTMLElement).closest(
@@ -219,17 +278,29 @@ export default function WeekPage() {
                   }
                 }}
               >
-                {dayTasks.length > 0 && (
+                {dayItems.length > 0 && (
                   <ul className="week-tasks" role="list">
-                    {dayTasks.map((task) => {
-                      const isEditingThis = isSameCard(editing, date, task.id)
-                      const isMenuOpen = isSameCard(menuTarget, date, task.id)
-                      const completed = task.completedAt !== null
+                    {dayItems.map((item) => {
+                      const isEditingThis = isSameCard(
+                        editing,
+                        date,
+                        item.kind,
+                        item.id,
+                      )
+                      const isMenuOpen = isSameCard(
+                        menuTarget,
+                        date,
+                        item.kind,
+                        item.id,
+                      )
+                      const completed =
+                        item.kind === 'task' && item.task.completedAt !== null
                       // 予定ではなく締切でこの日に出ているタスク
-                      const deadlineOnly = !isScheduledOn(task, date)
+                      const deadlineOnly =
+                        item.kind === 'task' && !isScheduledOn(item.task, date)
                       return (
                         <li
-                          key={task.id}
+                          key={`${item.kind}-${item.id}`}
                           className={
                             completed
                               ? 'ui-box week-card week-card-completed'
@@ -241,13 +312,17 @@ export default function WeekPage() {
                             e.preventDefault()
                             e.stopPropagation()
                             setEditing(null)
-                            setMenuTarget({ date, taskId: task.id })
+                            setMenuTarget({
+                              date,
+                              kind: item.kind,
+                              id: item.id,
+                            })
                           }}
                         >
                           {isMenuOpen ? (
                             <>
                               <span className="week-card-title">
-                                {task.title}
+                                {itemTitle(item)}
                               </span>
                               <div className="week-card-actions">
                                 <button
@@ -262,7 +337,7 @@ export default function WeekPage() {
                                   type="button"
                                   className="ui-button"
                                   disabled={saving}
-                                  onClick={deleteTask}
+                                  onClick={deleteItem}
                                 >
                                   削除
                                 </button>
@@ -280,7 +355,11 @@ export default function WeekPage() {
                                 className="ui-input week-add-input"
                                 type="text"
                                 value={editing.title}
-                                maxLength={TASK_TITLE_MAX_LENGTH}
+                                maxLength={
+                                  item.kind === 'event'
+                                    ? CALENDAR_EVENT_TITLE_MAX_LENGTH
+                                    : TASK_TITLE_MAX_LENGTH
+                                }
                                 onChange={(e) =>
                                   setEditing({
                                     ...editing,
@@ -310,7 +389,7 @@ export default function WeekPage() {
                           ) : (
                             <>
                               <span className="week-card-title">
-                                {task.title}
+                                {itemTitle(item)}
                               </span>
                               {deadlineOnly && (
                                 <span className="ui-pill week-deadline-pill">
@@ -324,7 +403,7 @@ export default function WeekPage() {
                     })}
                   </ul>
                 )}
-                {dayTasks.length === 0 && !isAdding && status === 'ready' && (
+                {dayItems.length === 0 && !isAdding && status === 'ready' && (
                   <p className="week-empty">予定なし</p>
                 )}
                 {addForm?.date === date && (
@@ -332,14 +411,14 @@ export default function WeekPage() {
                     className="week-add-form"
                     onSubmit={(e) => {
                       e.preventDefault()
-                      addTask()
+                      addEvent()
                     }}
                   >
                     <input
                       className="ui-input week-add-input"
                       type="text"
                       value={addForm.title}
-                      maxLength={TASK_TITLE_MAX_LENGTH}
+                      maxLength={CALENDAR_EVENT_TITLE_MAX_LENGTH}
                       onChange={(e) =>
                         setAddForm({ ...addForm, title: e.target.value })
                       }

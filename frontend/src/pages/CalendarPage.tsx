@@ -3,13 +3,15 @@ import { useAppData } from '../hooks/useAppData'
 import { useToday } from '../hooks/useToday'
 import { localDateToDate, toLocalDate } from '../lib/dateUtils'
 import { isScheduledOn, tasksOnDate } from '../lib/taskSelectors'
-import type { Task } from '../types/task'
+import type { CalendarEvent } from '../types/calendarEvent'
+import type { LocalDate, Task } from '../types/task'
 import './CalendarPage.css'
 
 // カレンダー画面。保存されているタスクのうち、予定期間がその日を含むか、
 // 締切がその日のタスクを表示する（lib/taskSelectors.ts の tasksOnDate()）。
 // ドットの色: その日にやる予定のタスクが全部完了なら緑、未完了が残っていれば赤。
 // 締切だけで表示されている日（その日にやる予定のタスクが無い日）は今の青のまま。
+// 私的な予定（タスクとは別）がある日にはグレーのドットも付け、下の一覧にも出す。
 
 const WEEKDAYS = ['月', '火', '水', '木', '金', '土', '日']
 
@@ -23,6 +25,20 @@ function priorityRank(task: Task): number {
   return priority === 'highest' ? 0 : priority === 'lowest' ? 2 : 1
 }
 
+/** その日に表示する私的な予定（期間にその日が含まれるもの、作った順） */
+function eventsOnDate(
+  events: CalendarEvent[],
+  dateKey: LocalDate,
+): CalendarEvent[] {
+  return events
+    .filter((event) => event.startDate <= dateKey && dateKey <= event.endDate)
+    .sort((a, b) =>
+      a.createdAt === b.createdAt
+        ? a.id.localeCompare(b.id)
+        : a.createdAt.localeCompare(b.createdAt),
+    )
+}
+
 /** 下のタスク一覧の並び（今日のタスクと同じ: 完了は下、未完了の中では優先度順） */
 function compareByPriority(a: Task, b: Task): number {
   return (
@@ -32,7 +48,7 @@ function compareByPriority(a: Task, b: Task): number {
 }
 
 export default function CalendarPage() {
-  const { status, tasks, errorMessage } = useAppData()
+  const { status, tasks, calendarEvents, errorMessage } = useAppData()
   // 「今日」の印は日付が変わると移る。表示中の月・選んだ日は利用者の操作のまま変えない
   const today = useToday()
   const [displayMonth, setDisplayMonth] = useState(() => {
@@ -61,6 +77,8 @@ export default function CalendarPage() {
     selectedKey === null
       ? []
       : [...tasksOnDate(tasks, selectedKey)].sort(compareByPriority)
+  const selectedEvents =
+    selectedKey === null ? [] : eventsOnDate(calendarEvents, selectedKey)
 
   function changeMonth(offset: number) {
     setDisplayMonth(
@@ -89,10 +107,17 @@ export default function CalendarPage() {
             />
             未完了
           </li>
+          <li>
+            <span
+              className="calendar-dot calendar-dot-event"
+              aria-hidden="true"
+            />
+            予定
+          </li>
         </ul>
       </div>
       <p className="ui-note">
-        予定日（期間を含む）または締切が設定されたタスクを表示します。日付を選ぶと、その日のタスクを確認できます。
+        予定日（期間を含む）または締切が設定されたタスクと、私的な予定を表示します。日付を選ぶと、その日のタスク・予定を確認できます。
       </p>
       {status === 'error' && (
         <p className="calendar-error" role="alert">
@@ -143,6 +168,7 @@ export default function CalendarPage() {
           const dateKey = toLocalDate(date)
           const dayTasks = tasksOnDate(tasks, dateKey)
           const count = dayTasks.length
+          const dayEvents = eventsOnDate(calendarEvents, dateKey)
           // 色分けの対象は、その日にやる予定のタスク（予定期間がその日を含むもの）だけ。
           // 締切だけで出ているタスクは対象にしない
           const scheduled = dayTasks.filter((task) =>
@@ -158,23 +184,29 @@ export default function CalendarPage() {
               key={day}
               type="button"
               className="ui-button calendar-day"
-              aria-label={`${formatDay(date)} ${count > 0 ? `タスク${count}件${allCompleted ? '（すべて完了）' : ''}` : 'タスクなし'}`}
+              aria-label={`${formatDay(date)} ${count > 0 ? `タスク${count}件${allCompleted ? '（すべて完了）' : ''}` : 'タスクなし'}${dayEvents.length > 0 ? `、予定${dayEvents.length}件` : ''}`}
               aria-pressed={selectedDay === day}
               aria-current={isToday ? 'date' : undefined}
               onClick={() => setSelectedDay(day)}
             >
               <span>{day}</span>
-              {count > 0 && (
-                <span
-                  className={`calendar-dot ${
-                    scheduled.length === 0
-                      ? ''
-                      : allCompleted
-                        ? 'calendar-dot-completed'
-                        : 'calendar-dot-pending'
-                  }`}
-                  aria-hidden="true"
-                />
+              {(count > 0 || dayEvents.length > 0) && (
+                <span className="calendar-dots" aria-hidden="true">
+                  {count > 0 && (
+                    <span
+                      className={`calendar-dot ${
+                        scheduled.length === 0
+                          ? ''
+                          : allCompleted
+                            ? 'calendar-dot-completed'
+                            : 'calendar-dot-pending'
+                      }`}
+                    />
+                  )}
+                  {dayEvents.length > 0 && (
+                    <span className="calendar-dot calendar-dot-event" />
+                  )}
+                </span>
               )}
             </button>
           )
@@ -199,17 +231,17 @@ export default function CalendarPage() {
       >
         <h2 id="calendar-selected-heading" className="calendar-details-heading">
           {selectedDate
-            ? `${formatDay(selectedDate)}のタスク`
-            : '選択日のタスク'}
+            ? `${formatDay(selectedDate)}のタスク・予定`
+            : '選択日のタスク・予定'}
         </h2>
         {selectedDate === null || selectedKey === null ? (
           <p className="calendar-message">
-            日付を選ぶと、その日のタスクを表示します。
+            日付を選ぶと、その日のタスク・予定を表示します。
           </p>
         ) : status === 'loading' ? (
           <p className="calendar-message">読み込み中…</p>
-        ) : selectedTasks.length === 0 ? (
-          <p className="calendar-message">タスクはありません。</p>
+        ) : selectedTasks.length === 0 && selectedEvents.length === 0 ? (
+          <p className="calendar-message">タスク・予定はありません。</p>
         ) : (
           <ul className="calendar-plans">
             {selectedTasks.map((task) => (
@@ -233,6 +265,15 @@ export default function CalendarPage() {
                 {!isScheduledOn(task, selectedKey) && (
                   <span className="ui-pill calendar-deadline-pill">締切</span>
                 )}
+              </li>
+            ))}
+            {selectedEvents.map((event) => (
+              <li key={`event-${event.id}`}>
+                <span
+                  className="calendar-dot calendar-dot-event"
+                  aria-hidden="true"
+                />
+                {event.title}
               </li>
             ))}
           </ul>

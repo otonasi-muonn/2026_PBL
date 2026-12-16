@@ -1,6 +1,10 @@
 import { describe, expect, test } from 'bun:test'
 import './setup'
-import { isPraiseMilestone, selectTodayRows } from '../src/lib/todayRules'
+import {
+  isPraiseMilestone,
+  selectTodayRows,
+  todayProgress,
+} from '../src/lib/todayRules'
 import type { Task } from '../src/types/task'
 
 const TODAY = '2026-12-02'
@@ -87,5 +91,50 @@ describe('isPraiseMilestone（PR #54 のルール）', () => {
   test('完了を取り消した場合・タスクが無い場合は節目ではない', () => {
     expect(isPraiseMilestone(2, 1, 6)).toBe(false)
     expect(isPraiseMilestone(0, 1, 0)).toBe(false)
+  })
+})
+
+describe('todayProgress（子タスク込みの重みつき進捗）', () => {
+  const doneAt = '2026-12-02T01:00:00.000Z'
+
+  test('子タスクの無いタスク2つなら、1つ完了で50%', () => {
+    const none = [task({ id: 'a', ...today }), task({ id: 'b', ...today })]
+    expect(todayProgress(selectTodayRows(none, TODAY)).percent).toBe(0)
+    const one = [
+      task({ id: 'a', ...today, completedAt: doneAt }),
+      task({ id: 'b', ...today }),
+    ]
+    expect(todayProgress(selectTodayRows(one, TODAY)).percent).toBe(50)
+  })
+
+  test('子タスク4つの親は、子1つで全体の約4%、親と子全部で50%', () => {
+    const kids = (doneCount: number) =>
+      [0, 1, 2, 3].map((i) =>
+        task({
+          id: `c${i}`,
+          parentId: 'p',
+          sortOrder: i,
+          completedAt: i < doneCount ? doneAt : null,
+        }),
+      )
+    const base = [task({ id: 'p', ...today }), task({ id: 'q', ...today })]
+    // 子1つ: (1/4 × 1/3) ÷ 2行 ≒ 4.17% → 4%
+    expect(
+      todayProgress(selectTodayRows([...base, ...kids(1)], TODAY)).percent,
+    ).toBe(4)
+    // 親だけ完了: (2/3) ÷ 2行 ≒ 33.3% → 33%
+    const parentOnly = [
+      task({ id: 'p', ...today, completedAt: doneAt }),
+      task({ id: 'q', ...today }),
+      ...kids(0),
+    ]
+    expect(todayProgress(selectTodayRows(parentOnly, TODAY)).percent).toBe(33)
+    // 親と子全部: その行は満点で、全体では 50%
+    const all = [
+      task({ id: 'p', ...today, completedAt: doneAt }),
+      task({ id: 'q', ...today }),
+      ...kids(4),
+    ]
+    expect(todayProgress(selectTodayRows(all, TODAY)).percent).toBe(50)
   })
 })

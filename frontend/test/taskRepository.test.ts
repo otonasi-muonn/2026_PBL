@@ -11,6 +11,7 @@ import { closeDb, getDb } from '../src/lib/db'
 import { savePraiseRecord } from '../src/lib/praiseRepository'
 import {
   addChildTasks,
+  completeParentTask,
   completeTask,
   createTask,
   createTaskWithChildren,
@@ -21,6 +22,7 @@ import {
   listTasks,
   purgeAllDeletedDataNow,
   purgeExpiredDeletedData,
+  reopenParentTask,
   reopenTask,
   softDeleteTask,
   updateTask,
@@ -274,6 +276,34 @@ describe('完了と再開', () => {
     expect(
       afterChildren.find((t) => t.id === parent.id)?.completedAt,
     ).toBeNull()
+  })
+
+  test('親を完了すると未完了の子も一緒に完了し、親を戻すと一緒に完了した子だけ戻る', async () => {
+    const { parent, children } = await createTaskWithChildren({ title: '親' }, [
+      { title: '子1' },
+      { title: '子2' },
+      { title: '子3' },
+    ])
+    // 子1は自分で先に完了しておく
+    await completeTask(children[0].id)
+    const result = await completeParentTask(parent.id)
+    expect(result.changed).toBe(true)
+    let tasks = await listTasks()
+    const byId = (id: string) => tasks.find((t) => t.id === id)
+    expect(byId(parent.id)?.completedAt).not.toBeNull()
+    expect(children.every((c) => byId(c.id)?.completedAt !== null)).toBe(true)
+    // 一緒に完了した子にだけ印が付く
+    expect(byId(children[0].id)?.completedWithParent).toBe(false)
+    expect(byId(children[1].id)?.completedWithParent).toBe(true)
+    expect(byId(children[2].id)?.completedWithParent).toBe(true)
+
+    await reopenParentTask(parent.id)
+    tasks = await listTasks()
+    expect(byId(parent.id)?.completedAt).toBeNull()
+    // 自分で完了していた子1は完了のまま、残りは未完了に戻る
+    expect(byId(children[0].id)?.completedAt).not.toBeNull()
+    expect(byId(children[1].id)?.completedAt).toBeNull()
+    expect(byId(children[2].id)?.completedAt).toBeNull()
   })
 
   test('削除済みのタスクは完了できない', async () => {

@@ -146,6 +146,16 @@
   background: #e53935;
 }
 
+/* 私的な予定のドット（グレー）。タスクのドットと横並びに出す */
+.calendar-dots {
+  display: flex;
+  gap: 4px;
+}
+
+.calendar-dot-event {
+  background: #90a4ae;
+}
+
 /* 選択中の日でもドットの色は変えない（標準の「選択中は白」を上書きする） */
 .calendar-day[aria-pressed='true'] .calendar-dot {
   background: var(--ui-avatar);
@@ -157,6 +167,10 @@
 
 .calendar-day[aria-pressed='true'] .calendar-dot-pending {
   background: #e53935;
+}
+
+.calendar-day[aria-pressed='true'] .calendar-dot-event {
+  background: #90a4ae;
 }
 
 /* 下のパネルでも、各タスクに完了・未完了の丸を付ける（標準の ・ は消して丸に置き換え） */

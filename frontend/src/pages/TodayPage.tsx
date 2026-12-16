@@ -21,9 +21,11 @@ import {
 } from '../lib/splitCandidates'
 import {
   addChildTasks,
+  completeParentTask,
   completeTask,
   getTask,
   listTasks,
+  reopenParentTask,
   reopenTask,
   setTaskPriority,
   softDeleteTask,
@@ -32,7 +34,12 @@ import {
 } from '../lib/taskRepository'
 import type { TaskUpdate } from '../lib/taskRepository'
 import type { TodayRow } from '../lib/todayRules'
-import { isPraiseMilestone, selectTodayRows } from '../lib/todayRules'
+import {
+  isPraiseMilestone,
+  selectTodayRows,
+  todayProgress,
+  todayRowProgress,
+} from '../lib/todayRules'
 import type { PraiseRating, PraiseRecord } from '../types/praise'
 import type { LocalDate, Task, TaskPriority } from '../types/task'
 import './TodayPage.css'
@@ -613,11 +620,10 @@ export default function TodayPage() {
         Number(b.task.completedAt !== null) ||
       priorityRank(a.task) - priorityRank(b.task),
   )
-  const completedCount = rows.filter(
-    (row) => row.task.completedAt !== null,
-  ).length
-  const progress =
-    rows.length === 0 ? 0 : Math.round((completedCount / rows.length) * 100)
+  // 進捗率は子タスクも含めた重みつき（行ごとに均等割り、行の中は親 2/3・子全体 1/3）。
+  // 「件完了」は最後まで終わった行の数
+  const { percent: progress } = todayProgress(rows)
+  const completedCount = rows.filter((row) => todayRowProgress(row) >= 1).length
   // 評価を選んだら、保存後の内容（ストアの最新）を表示に使う
   const praise = praiseQueue[0] ?? null
   const shownPraise = praise
@@ -630,19 +636,31 @@ export default function TodayPage() {
    */
   const saveToggle = async (task: Task, completed: boolean) => {
     if (!completed) {
-      await reopenTask(task.id)
+      // 親を未完了に戻すときは、親の完了に合わせて完了した子も一緒に
+      // 戻す（子が自分で完了していたものはそのまま）
+      if (task.parentId === null) {
+        await reopenParentTask(task.id)
+      } else {
+        await reopenTask(task.id)
+      }
       return false
     }
-    // 完了は API を待たずに先に保存する（褒め言葉の生成に失敗しても完了は失われない）
-    const result = await completeTask(task.id)
+    // 節目の判定用に、保存前の進捗（子タスク込みの重みつき）を数えておく
+    const before = todayProgress(
+      selectTodayRows(await listTasks(), todayLocalDate()),
+    )
+    // 完了は API を待たずに先に保存する（褒め言葉の生成に失敗しても完了は失われない）。
+    // 親タスクの完了は、未完了の子タスクも一緒に完了にする
+    const result =
+      task.parentId === null
+        ? await completeParentTask(task.id)
+        : await completeTask(task.id)
     if (!result.changed || !result.isFirstCompletion) return false
     // 節目は、保存した後の最新のデータで今日の進捗を数え直して判定する
     const todayRows = selectTodayRows(await listTasks(), todayLocalDate())
     if (!todayRows.some((row) => row.task.id === task.id)) return false
-    const completedNow = todayRows.filter(
-      (row) => row.task.completedAt !== null,
-    ).length
-    return isPraiseMilestone(completedNow - 1, completedNow, todayRows.length)
+    const after = todayProgress(todayRows)
+    return isPraiseMilestone(before.completed, after.completed, after.total)
   }
 
   /** 褒め言葉を生成（API が使えなければ固定リスト）して保存し、表示の待ち行列に加える */

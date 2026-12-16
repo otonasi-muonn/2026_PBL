@@ -54,6 +54,7 @@ describe('画面に渡すデータのストア', () => {
       loadTasks: async () => {
         throw new Error('IndexedDB が使えない')
       },
+      loadCalendarEvents: async () => [],
       loadPraiseRecords: async () => [],
       loadParticipantId: async () => null,
       subscribeChanges: () => () => undefined,

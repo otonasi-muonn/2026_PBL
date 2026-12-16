@@ -1,5 +1,7 @@
+import type { CalendarEvent } from '../types/calendarEvent'
 import type { PraiseRecord } from '../types/praise'
 import type { Task } from '../types/task'
+import { listCalendarEvents } from './calendarEventRepository'
 import { onDataChanged } from './dataEvents'
 import { getParticipantId } from './participant'
 import { listPraiseRecords } from './praiseRepository'
@@ -16,6 +18,8 @@ export type AppDataSnapshot = {
   status: AppDataStatus
   /** 論理削除されていないタスク（親・子とも） */
   tasks: Task[]
+  /** 論理削除されていない私的な予定（タスクとは別） */
+  calendarEvents: CalendarEvent[]
   praiseRecords: PraiseRecord[]
   participantId: string | null
   /** 読み込みに失敗したときの画面表示用メッセージ */
@@ -26,6 +30,7 @@ export type AppDataSnapshot = {
 export type AppDataSource = {
   initialize: () => Promise<void>
   loadTasks: () => Promise<Task[]>
+  loadCalendarEvents: () => Promise<CalendarEvent[]>
   loadPraiseRecords: () => Promise<PraiseRecord[]>
   loadParticipantId: () => Promise<string | null>
   subscribeChanges: (listener: () => void) => () => void
@@ -34,6 +39,7 @@ export type AppDataSource = {
 const defaultSource: AppDataSource = {
   initialize: initializeAppData,
   loadTasks: listTasks,
+  loadCalendarEvents: listCalendarEvents,
   loadPraiseRecords: listPraiseRecords,
   loadParticipantId: getParticipantId,
   subscribeChanges: onDataChanged,
@@ -42,6 +48,7 @@ const defaultSource: AppDataSource = {
 const INITIAL_SNAPSHOT: AppDataSnapshot = {
   status: 'loading',
   tasks: [],
+  calendarEvents: [],
   praiseRecords: [],
   participantId: null,
   errorMessage: null,
@@ -65,15 +72,18 @@ export function createAppDataStore(source: AppDataSource = defaultSource) {
     try {
       initialization ??= source.initialize()
       await initialization
-      const [tasks, praiseRecords, participantId] = await Promise.all([
-        source.loadTasks(),
-        source.loadPraiseRecords(),
-        source.loadParticipantId(),
-      ])
+      const [tasks, calendarEvents, praiseRecords, participantId] =
+        await Promise.all([
+          source.loadTasks(),
+          source.loadCalendarEvents(),
+          source.loadPraiseRecords(),
+          source.loadParticipantId(),
+        ])
       if (loadId !== latestLoad) return
       setSnapshot({
         status: 'ready',
         tasks,
+        calendarEvents,
         praiseRecords,
         participantId,
         errorMessage: null,

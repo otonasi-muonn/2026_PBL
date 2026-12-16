@@ -10,7 +10,7 @@ export type TaskOrigin = 'manual' | 'ai_split'
 /** 優先度。ユーザーが設定できるのは最優先（highest）と最低（lowest）で、それ以外は通常（normal） */
 export type TaskPriority = 'highest' | 'normal' | 'lowest'
 
-/**
+/**a
  * タスク。親と子は同じ型で、parentId で関連づける（2 階層まで）。
  * 進捗率・期限切れなどの導出値は保存しない。
  */
@@ -31,6 +31,9 @@ export interface Task {
   /** 優先度。最優先・最低は全体で1件ずつ（lib/taskRepository.ts の setTaskPriority() で保つ）。
    * 機能追加前に保存されたタスクには無いので、その場合は通常として扱う */
   priority?: TaskPriority
+  /** 親タスクの完了に合わせて完了した子タスクか。親を未完了に戻すとき、
+   * 一緒に未完了へ戻す子（自分で完了した子と区別する）の印 */
+  completedWithParent?: boolean
   /** 完了日時。null なら未完了 */
   completedAt: IsoDateTime | null
   /** 論理削除の日時。null なら有効 */

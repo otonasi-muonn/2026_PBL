@@ -483,6 +483,7 @@ export async function completeTask(
       const next: Task = {
         ...current,
         completedAt: occurredAt,
+        completedWithParent: false,
         updatedAt: occurredAt,
       }
       await tasks.put(next)
@@ -519,10 +520,127 @@ export async function reopenTask(
       const next: Task = {
         ...current,
         completedAt: null,
+        completedWithParent: false,
         updatedAt: occurredAt,
       }
       await tasks.put(next)
       await activities.add(newActivity(id, 'reopened', occurredAt))
+      return { task: next, changed: true }
+    },
+  )
+  if (result.changed) emitDataChanged()
+  return result
+}
+
+/**
+ * 親タスクを完了にし、未完了の子タスクも一緒に完了にする。
+ * 一緒に完了にした子には completedWithParent の印を付け、
+ * reopenParentTask() で親を未完了に戻したときに、その子だけを一緒に
+ * 未完了へ戻せるようにする（子が自分で完了していたものは対象にしない）。
+ */
+export async function completeParentTask(
+  id: string,
+  options: ClockOptions = {},
+): Promise<CompleteTaskResult> {
+  const timestamp = nowIso(options.now)
+  const result = await runWriteTransaction(
+    ['tasks', 'taskActivities'],
+    async (tx): Promise<CompleteTaskResult> => {
+      const tasks = tx.objectStore('tasks')
+      const activities = tx.objectStore('taskActivities')
+      const current = await tasks.get(id)
+      if (!current) throw notFound()
+      if (current.deletedAt !== null) {
+        throw new DataOperationError(
+          'deleted',
+          '削除されたタスクは完了できません',
+        )
+      }
+      if (current.completedAt !== null) {
+        return { task: current, changed: false, isFirstCompletion: false }
+      }
+      const history = await activities.index('byTaskId').getAll(id)
+      const isFirstCompletion = !history.some((a) => a.type === 'completed')
+      const occurredAt = afterLatestActivity(timestamp, history)
+      const next: Task = {
+        ...current,
+        completedAt: occurredAt,
+        updatedAt: occurredAt,
+      }
+      await tasks.put(next)
+      await activities.add(newActivity(id, 'completed', occurredAt))
+      const children = await tasks.index('byParentId').getAll(id)
+      for (const child of children) {
+        if (child.deletedAt !== null || child.completedAt !== null) continue
+        const childHistory = await activities.index('byTaskId').getAll(child.id)
+        const childAt = afterLatestActivity(timestamp, childHistory)
+        await tasks.put({
+          ...child,
+          completedAt: childAt,
+          completedWithParent: true,
+          updatedAt: childAt,
+        })
+        await activities.add(newActivity(child.id, 'completed', childAt))
+      }
+      return { task: next, changed: true, isFirstCompletion }
+    },
+  )
+  if (result.changed) emitDataChanged()
+  return result
+}
+
+/**
+ * 親タスクを未完了に戻し、親の完了に合わせて完了した子
+ * （completedWithParent の印つき）も一緒に未完了へ戻す。
+ * 子が自分で完了していたものはそのままにする。
+ */
+export async function reopenParentTask(
+  id: string,
+  options: ClockOptions = {},
+): Promise<ReopenTaskResult> {
+  const timestamp = nowIso(options.now)
+  const result = await runWriteTransaction(
+    ['tasks', 'taskActivities'],
+    async (tx): Promise<ReopenTaskResult> => {
+      const tasks = tx.objectStore('tasks')
+      const activities = tx.objectStore('taskActivities')
+      const current = await tasks.get(id)
+      if (!current) throw notFound()
+      if (current.deletedAt !== null) {
+        throw new DataOperationError(
+          'deleted',
+          '削除されたタスクは未完了に戻せません',
+        )
+      }
+      if (current.completedAt === null) return { task: current, changed: false }
+      const history = await activities.index('byTaskId').getAll(id)
+      const occurredAt = afterLatestActivity(timestamp, history)
+      const next: Task = {
+        ...current,
+        completedAt: null,
+        updatedAt: occurredAt,
+      }
+      await tasks.put(next)
+      await activities.add(newActivity(id, 'reopened', occurredAt))
+      const children = await tasks.index('byParentId').getAll(id)
+      for (const child of children) {
+        if (
+          child.deletedAt !== null ||
+          child.completedAt === null ||
+          child.completedWithParent !== true
+        ) {
+          continue
+        }
+        const childHistory = await activities.index('byTaskId').getAll(child.id)
+        const childAt = afterLatestActivity(timestamp, childHistory)
+        await tasks.put({
+          ...child,
+          completedAt: null,
+          completedWithParent: false,
+          updatedAt: childAt,
+        })
+        await activities.add(newActivity(child.id, 'reopened', childAt))
+      }
       return { task: next, changed: true }
     },
   )
