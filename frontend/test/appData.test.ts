@@ -7,6 +7,7 @@ import {
   softDeleteTask,
   updateTask,
 } from '../src/lib/taskRepository'
+import { saveUserProfile } from '../src/lib/userProfile'
 
 beforeEach(resetDatabase)
 
@@ -42,7 +43,14 @@ describe('画面に渡すデータのストア', () => {
 
       await softDeleteTask(task.id)
       await waitFor(() => store.getSnapshot().tasks.length === 0)
-      expect(notified).toBeGreaterThanOrEqual(4)
+
+      await saveUserProfile({ name: '山田 花子', icon: 'preset:leaf' })
+      await waitFor(
+        () =>
+          store.getSnapshot().userProfile.name === '山田 花子' &&
+          store.getSnapshot().userProfile.icon === 'preset:leaf',
+      )
+      expect(notified).toBeGreaterThanOrEqual(5)
     } finally {
       stop()
     }

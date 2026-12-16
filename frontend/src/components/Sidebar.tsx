@@ -1,3 +1,5 @@
+import { useAppData } from '../hooks/useAppData'
+import { resolveAvatarDisplay } from '../lib/userProfile'
 import type { Page } from '../types'
 
 type SidebarProps = {
@@ -13,22 +15,29 @@ const MAIN_MENU_ITEMS: { page: Page; label: string }[] = [
 ]
 
 export default function Sidebar({ currentPage, onNavigate }: SidebarProps) {
+  const { userProfile } = useAppData()
+  const avatar = resolveAvatarDisplay(userProfile)
+  const isMyPage = currentPage === 'me'
   return (
     <aside className="sidebar">
       <button
         type="button"
-        className="my-page-profile sidebar-profile"
+        className={isMyPage ? 'sidebar-profile active' : 'sidebar-profile'}
         aria-label="マイページへ"
-        aria-current={currentPage === 'me' ? 'page' : undefined}
+        aria-current={isMyPage ? 'page' : undefined}
         onClick={() => onNavigate('me')}
       >
-        <span className="my-page-avatar" aria-hidden="true">
-          サ
+        <span className="sidebar-avatar" aria-hidden="true">
+          {avatar.kind === 'image' ? (
+            <img src={avatar.src} alt="" className="sidebar-avatar-img" />
+          ) : (
+            avatar.text
+          )}
         </span>
-        <span className="ui-box my-page-name">サンプルユーザー</span>
+        <span className="sidebar-username">{userProfile.name}</span>
       </button>
 
-      <nav className="sidebar-nav">
+      <nav className="sidebar-nav" aria-label="メインメニュー">
         {MAIN_MENU_ITEMS.map((item) => {
           const isActive = currentPage === item.page
           return (
@@ -47,16 +56,11 @@ export default function Sidebar({ currentPage, onNavigate }: SidebarProps) {
 
       <hr className="sidebar-divider" />
 
-      {
-        // TODO: マイページとアンケートへの正式な導線は未決定。開発中に開けるようにするための暫定配置
-      }
       <div className="sidebar-sub">
         <button
           type="button"
-          className={
-            currentPage === 'me' ? 'sidebar-button active' : 'sidebar-button'
-          }
-          aria-current={currentPage === 'me' ? 'page' : undefined}
+          className={isMyPage ? 'sidebar-button active' : 'sidebar-button'}
+          aria-current={isMyPage ? 'page' : undefined}
           onClick={() => onNavigate('me')}
         >
           マイページ

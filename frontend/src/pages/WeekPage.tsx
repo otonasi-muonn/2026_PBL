@@ -9,29 +9,20 @@ import {
   TASK_TITLE_MAX_LENGTH,
   updateTask,
 } from '../lib/taskRepository'
-import { isScheduledOn, tasksOnDate } from '../lib/taskSelectors'
-import type { LocalDate, Task } from '../types/task'
+import {
+  compareActiveTasks,
+  isScheduledOn,
+  priorityOf,
+  tasksOnDate,
+} from '../lib/taskSelectors'
+import type { LocalDate } from '../types/task'
 import './WeekPage.css'
 
-// 直近の予定画面。保存されているタスクのうち、予定期間がその日を含むか、
-// 締切がその日のタスクを日ごとに表示する（lib/taskSelectors.ts の tasksOnDate()）。
+// 直近7日間の予定画面。昨日・今日・未来5日間の各日について、
+// 予定期間がその日を含むか、締切がその日のタスクを表示する。
 
 /** どの日のどのタスクのカードか（期間の予定は複数の日に出るため、日付も持つ） */
 type CardTarget = { date: LocalDate; taskId: string }
-
-/** 優先度順: 最優先 → 通常 → 最低。優先度が無いタスクは通常として扱う */
-function priorityRank(task: Task): number {
-  const priority = task.priority ?? 'normal'
-  return priority === 'highest' ? 0 : priority === 'lowest' ? 2 : 1
-}
-
-/** 列の中の並び（今日のタスクと同じ: 完了は下、未完了の中では優先度順） */
-function compareByPriority(a: Task, b: Task): number {
-  return (
-    Number(a.completedAt !== null) - Number(b.completedAt !== null) ||
-    priorityRank(a) - priorityRank(b)
-  )
-}
 
 function isSameCard(target: CardTarget | null, date: LocalDate, id: string) {
   return target?.date === date && target.taskId === id
@@ -127,7 +118,6 @@ export default function WeekPage() {
     if (!menuTarget) return
     const { taskId } = menuTarget
     setMenuTarget(null)
-    // 親を削除すると、子も一緒に削除される（論理削除）
     void runSave(async () => {
       await softDeleteTask(taskId)
     })
@@ -147,12 +137,22 @@ export default function WeekPage() {
     })
   }
 
+  const openAddForDate = (date: LocalDate) => {
+    setMenuTarget(null)
+    setAddForm((current) =>
+      current?.date === date ? current : { date, title: '' },
+    )
+  }
+
   return (
     <main className="page week-page">
-      <h1>今週の予定</h1>
-      <p className="ui-note">
-        予定日（期間を含む）または締切がその日のタスクを表示します。列の空いているところを右クリックするとその日に予定するタスクを追加でき、タスクを右クリックすると編集・削除できます。
-      </p>
+      <header className="page-header">
+        <h1>今週の予定</h1>
+        <p className="page-lead">
+          昨日から5日後までの予定です。各日の「＋」ボタンから予定を追加できます。
+        </p>
+      </header>
+
       {actionError && (
         <p className="week-error" role="alert">
           {actionError}
@@ -164,13 +164,15 @@ export default function WeekPage() {
           {errorMessage}
         </p>
       )}
+
       <ul className="week-grid" role="list">
         {days.map((date) => {
-          const dayTasks = [...tasksOnDate(tasks, date)].sort(compareByPriority)
+          const dayTasks = [...tasksOnDate(tasks, date)].sort(
+            compareActiveTasks,
+          )
           const isToday = date === today
           const isAdding = addForm?.date === date
-          // フォームや編集/削除ボタンが開いている間は、その高さの分も
-          // 件数に数えて表示する文字数を絞り、枠に収まりやすくする
+          const label = formatMonthDay(date)
           const effectiveCount =
             dayTasks.length +
             (isAdding ? 3 : 0) +
@@ -188,11 +190,9 @@ export default function WeekPage() {
           return (
             <li
               key={date}
-              className={`ui-box week-column${densityClass}`}
+              className={`ui-box week-column${isToday ? ' week-column-today' : ''}${densityClass}`}
               aria-current={isToday ? 'date' : undefined}
               onContextMenu={(e) => {
-                // タスクのカードの上はカード側のメニュー、入力フォームの上は
-                // ブラウザ標準の右クリックメニューを使う
                 if (
                   (e.target as HTMLElement).closest(
                     '.week-card, .week-add-form',
@@ -201,14 +201,26 @@ export default function WeekPage() {
                   return
                 }
                 e.preventDefault()
-                setMenuTarget(null)
-                setAddForm({ date, title: '' })
+                openAddForDate(date)
               }}
             >
-              <h2 className="week-day-heading">
-                {formatMonthDay(date)}
-                {isToday && <span className="ui-pill">今日</span>}
-              </h2>
+              <div className="week-day-header">
+                <h2 className="week-day-heading">
+                  <span>{label}</span>
+                  {isToday && (
+                    <span className="ui-pill week-today-pill">今日</span>
+                  )}
+                </h2>
+                <button
+                  type="button"
+                  className="week-day-add-btn"
+                  aria-label={`${label}に予定を追加`}
+                  title={`${label}に予定を追加`}
+                  onClick={() => openAddForDate(date)}
+                >
+                  ＋
+                </button>
+              </div>
               <div
                 className="week-column-body"
                 ref={(el) => {
@@ -225,16 +237,14 @@ export default function WeekPage() {
                       const isEditingThis = isSameCard(editing, date, task.id)
                       const isMenuOpen = isSameCard(menuTarget, date, task.id)
                       const completed = task.completedAt !== null
-                      // 予定ではなく締切でこの日に出ているタスク
+                      const priority = priorityOf(task)
                       const deadlineOnly = !isScheduledOn(task, date)
                       return (
                         <li
                           key={task.id}
-                          className={
-                            completed
-                              ? 'ui-box week-card week-card-completed'
-                              : 'ui-box week-card'
-                          }
+                          className={`ui-box week-card${
+                            completed ? ' week-card-completed' : ''
+                          }${priority === 'highest' && !completed ? ' week-card-highest' : ''}`}
                           data-menu-open={isMenuOpen ? 'true' : undefined}
                           onContextMenu={(e) => {
                             if (isEditingThis) return
@@ -310,6 +320,14 @@ export default function WeekPage() {
                           ) : (
                             <>
                               <span className="week-card-title">
+                                {priority === 'highest' && !completed && (
+                                  <span
+                                    className="week-priority-mark"
+                                    aria-label="最優先"
+                                  >
+                                    ★{' '}
+                                  </span>
+                                )}
                                 {task.title}
                               </span>
                               {deadlineOnly && (

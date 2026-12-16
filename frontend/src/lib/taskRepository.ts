@@ -264,6 +264,7 @@ export async function createTaskWithChildren(
 
 /**
  * 既存の親に子を追加する（再分割・手動追加）。既存の子（完了済みを含む）は変更しない。
+ * 追加される子は未完了のため、親が完了済みだった場合は親を未完了に戻して状態の矛盾を防ぐ。
  * 親が無い・削除済み・子である場合はエラー（2 階層まで）。
  */
 export async function addChildTasks(
@@ -274,37 +275,59 @@ export async function addChildTasks(
   if (childInputs.length === 0) return []
   const childFields = childInputs.map(toNewTaskFields)
   const timestamp = nowIso(options.now)
-  const children = await runWriteTransaction(['tasks'], async (tx) => {
-    const store = tx.objectStore('tasks')
-    const parent = await store.get(parentId)
-    if (!parent) throw notFound()
-    if (parent.deletedAt !== null) {
-      throw new DataOperationError(
-        'deleted',
-        '削除されたタスクには小タスクを追加できません',
-      )
-    }
-    if (parent.parentId !== null) {
-      throw new DataOperationError(
-        'hierarchy',
-        '小タスクの下には小タスクを追加できません（2階層まで）',
-      )
-    }
-    const siblings = await store.index('byParentId').getAll(parentId)
-    const firstOrder = nextSortOrder(siblings)
-    const created = childFields.map((fields, index): Task => ({
-      id: createId(),
-      parentId,
-      ...fields,
-      completedAt: null,
-      deletedAt: null,
-      sortOrder: firstOrder + index,
-      createdAt: timestamp,
-      updatedAt: timestamp,
-    }))
-    for (const child of created) await store.add(child)
-    return created
-  })
+  const children = await runWriteTransaction(
+    ['tasks', 'taskActivities'],
+    async (tx) => {
+      const store = tx.objectStore('tasks')
+      const parent = await store.get(parentId)
+      if (!parent) throw notFound()
+      if (parent.deletedAt !== null) {
+        throw new DataOperationError(
+          'deleted',
+          '削除されたタスクには小タスクを追加できません',
+        )
+      }
+      if (parent.parentId !== null) {
+        throw new DataOperationError(
+          'hierarchy',
+          '小タスクの下には小タスクを追加できません（2階層まで）',
+        )
+      }
+      const siblings = await store.index('byParentId').getAll(parentId)
+      const firstOrder = nextSortOrder(siblings)
+      const created = childFields.map((fields, index): Task => ({
+        id: createId(),
+        parentId,
+        ...fields,
+        completedAt: null,
+        deletedAt: null,
+        sortOrder: firstOrder + index,
+        createdAt: timestamp,
+        updatedAt: timestamp,
+      }))
+      for (const child of created) await store.add(child)
+
+      if (parent.completedAt !== null) {
+        const activities = tx.objectStore('taskActivities')
+        const parentHistory = await activities
+          .index('byTaskId')
+          .getAll(parent.id)
+        const parentOccurredAt = afterLatestActivity(timestamp, parentHistory)
+        const nextParent: Task = {
+          ...parent,
+          completedAt: null,
+          updatedAt: parentOccurredAt,
+        }
+        delete nextParent.cascadedChildIds
+        await store.put(nextParent)
+        await activities.add(
+          newActivity(parent.id, 'reopened', parentOccurredAt),
+        )
+      }
+
+      return created
+    },
+  )
   emitDataChanged()
   return children
 }
@@ -454,7 +477,10 @@ function afterLatestActivity(
 
 /**
  * タスクを完了にする。完了済みなら何もしない（履歴も増やさない）。
- * 親と子の完了は独立している（親を完了しても子は変わらない）。
+ * - 親タスクを完了にした場合は、所属する未完了の子タスクもすべて完了にし、
+ *   一括完了で変更した子の id を記録しておく（以前から完了していた子の完了日時・履歴は変更しない）。
+ *   変更前の保存データで親のみ完了済み・未完了の子が残っている場合も、親の過去の完了日時を維持したまま残りの子を完了にする。
+ * - 子タスクを完了にした結果、同じ親の有効な子タスクがすべて完了になった場合は、未完了の親も自動で完了にする。
  */
 export async function completeTask(
   id: string,
@@ -473,20 +499,122 @@ export async function completeTask(
           '削除されたタスクは完了できません',
         )
       }
-      if (current.completedAt !== null) {
-        return { task: current, changed: false, isFirstCompletion: false }
-      }
       const activities = tx.objectStore('taskActivities')
+
+      if (current.completedAt !== null) {
+        if (current.parentId !== null) {
+          return { task: current, changed: false, isFirstCompletion: false }
+        }
+        const children = await tasks.index('byParentId').getAll(id)
+        const uncompletedChildren = children.filter(
+          (child) => child.deletedAt === null && child.completedAt === null,
+        )
+        if (uncompletedChildren.length === 0) {
+          return { task: current, changed: false, isFirstCompletion: false }
+        }
+        const cascadedChildIds = uncompletedChildren.map((child) => child.id)
+        for (const child of uncompletedChildren) {
+          const childHistory = await activities
+            .index('byTaskId')
+            .getAll(child.id)
+          const childOccurredAt = afterLatestActivity(timestamp, childHistory)
+          await tasks.put({
+            ...child,
+            completedAt: childOccurredAt,
+            updatedAt: childOccurredAt,
+          })
+          await activities.add(
+            newActivity(child.id, 'completed', childOccurredAt),
+          )
+        }
+        // 変更前に記録された親自身の completedAt は消さずに維持する
+        const next: Task = {
+          ...current,
+          cascadedChildIds,
+          updatedAt: afterLatestActivity(
+            timestamp,
+            await activities.index('byTaskId').getAll(id),
+          ),
+        }
+        await tasks.put(next)
+        return { task: next, changed: true, isFirstCompletion: false }
+      }
+
       const history = await activities.index('byTaskId').getAll(id)
       const isFirstCompletion = !history.some((a) => a.type === 'completed')
       const occurredAt = afterLatestActivity(timestamp, history)
+
+      let cascadedChildIds: string[] | undefined
+      if (current.parentId === null) {
+        const children = await tasks.index('byParentId').getAll(id)
+        const uncompletedChildren = children.filter(
+          (child) => child.deletedAt === null && child.completedAt === null,
+        )
+        cascadedChildIds = uncompletedChildren.map((child) => child.id)
+        for (const child of uncompletedChildren) {
+          const childHistory = await activities
+            .index('byTaskId')
+            .getAll(child.id)
+          const childOccurredAt = afterLatestActivity(timestamp, childHistory)
+          await tasks.put({
+            ...child,
+            completedAt: childOccurredAt,
+            updatedAt: childOccurredAt,
+          })
+          await activities.add(
+            newActivity(child.id, 'completed', childOccurredAt),
+          )
+        }
+      }
+
       const next: Task = {
         ...current,
         completedAt: occurredAt,
+        ...(cascadedChildIds !== undefined ? { cascadedChildIds } : {}),
         updatedAt: occurredAt,
       }
       await tasks.put(next)
       await activities.add(newActivity(id, 'completed', occurredAt))
+
+      if (current.parentId !== null) {
+        const siblings = await tasks
+          .index('byParentId')
+          .getAll(current.parentId)
+        const activeSiblings = siblings.filter(
+          (sibling) => sibling.deletedAt === null,
+        )
+        const allSiblingsDone =
+          activeSiblings.length > 0 &&
+          activeSiblings.every(
+            (sibling) => sibling.id === id || sibling.completedAt !== null,
+          )
+        if (allSiblingsDone) {
+          const parent = await tasks.get(current.parentId)
+          if (
+            parent &&
+            parent.deletedAt === null &&
+            parent.completedAt === null
+          ) {
+            const parentHistory = await activities
+              .index('byTaskId')
+              .getAll(parent.id)
+            const parentOccurredAt = afterLatestActivity(
+              timestamp,
+              parentHistory,
+            )
+            await tasks.put({
+              ...parent,
+              completedAt: parentOccurredAt,
+              cascadedChildIds: [id],
+              updatedAt: parentOccurredAt,
+            })
+            await activities.add(
+              newActivity(parent.id, 'completed', parentOccurredAt),
+            )
+          }
+        }
+      }
+
       return { task: next, changed: true, isFirstCompletion }
     },
   )
@@ -494,7 +622,12 @@ export async function completeTask(
   return result
 }
 
-/** 完了を取り消して未完了に戻す。未完了なら何もしない（履歴も増やさない） */
+/**
+ * 完了を取り消して未完了に戻す。未完了なら何もしない（履歴も増やさない）。
+ * - 親タスクの完了を取り消した場合は、一括完了時に連動して完了した子タスクのみ未完了に戻し、
+ *   以前から完了していた子タスクの記録は維持する。
+ * - 完了済みの親に属する子タスクを未完了に戻した場合は、親も未完了に戻す（他の子は維持する）。
+ */
 export async function reopenTask(
   id: string,
   options: ClockOptions = {},
@@ -512,17 +645,69 @@ export async function reopenTask(
           '削除されたタスクは未完了に戻せません',
         )
       }
-      if (current.completedAt === null) return { task: current, changed: false }
+      if (current.completedAt === null) {
+        return { task: current, changed: false }
+      }
       const activities = tx.objectStore('taskActivities')
       const history = await activities.index('byTaskId').getAll(id)
       const occurredAt = afterLatestActivity(timestamp, history)
+      const { cascadedChildIds, ...restCurrent } = current
       const next: Task = {
-        ...current,
+        ...restCurrent,
         completedAt: null,
         updatedAt: occurredAt,
       }
       await tasks.put(next)
       await activities.add(newActivity(id, 'reopened', occurredAt))
+
+      if (current.parentId === null) {
+        for (const childId of cascadedChildIds ?? []) {
+          const child = await tasks.get(childId)
+          if (
+            !child ||
+            child.parentId !== id ||
+            child.deletedAt !== null ||
+            child.completedAt === null
+          ) {
+            continue
+          }
+          const childHistory = await activities
+            .index('byTaskId')
+            .getAll(child.id)
+          const childOccurredAt = afterLatestActivity(timestamp, childHistory)
+          await tasks.put({
+            ...child,
+            completedAt: null,
+            updatedAt: childOccurredAt,
+          })
+          await activities.add(
+            newActivity(child.id, 'reopened', childOccurredAt),
+          )
+        }
+      } else {
+        const parent = await tasks.get(current.parentId)
+        if (
+          parent &&
+          parent.deletedAt === null &&
+          parent.completedAt !== null
+        ) {
+          const parentHistory = await activities
+            .index('byTaskId')
+            .getAll(parent.id)
+          const parentOccurredAt = afterLatestActivity(timestamp, parentHistory)
+          const nextParent: Task = {
+            ...parent,
+            completedAt: null,
+            updatedAt: parentOccurredAt,
+          }
+          delete nextParent.cascadedChildIds
+          await tasks.put(nextParent)
+          await activities.add(
+            newActivity(parent.id, 'reopened', parentOccurredAt),
+          )
+        }
+      }
+
       return { task: next, changed: true }
     },
   )

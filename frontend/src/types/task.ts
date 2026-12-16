@@ -33,6 +33,11 @@ export interface Task {
   priority?: TaskPriority
   /** 完了日時。null なら未完了 */
   completedAt: IsoDateTime | null
+  /**
+   * 親タスクの一括完了によって同時に完了へ変更した子タスクの id 一覧。
+   * 親の完了を取り消したとき、以前から完了していた子タスクは維持し、この一覧の子だけを未完了に戻す。
+   */
+  cascadedChildIds?: string[]
   /** 論理削除の日時。null なら有効 */
   deletedAt: IsoDateTime | null
   origin: TaskOrigin

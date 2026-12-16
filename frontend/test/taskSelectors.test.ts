@@ -2,6 +2,7 @@ import { describe, expect, test } from 'bun:test'
 import './setup'
 import {
   childrenOf,
+  compareActiveTasks,
   isTaskOnDate,
   tasksOnDate,
   topLevelTasks,
@@ -107,6 +108,34 @@ describe('並べ替えと親子', () => {
       'p0',
       'later',
       'p',
+    ])
+  })
+
+  test('画面表示順は未完了が先・優先度順・締切が近い順になる', () => {
+    const list = [
+      task({
+        id: 'done-hi',
+        priority: 'highest',
+        deadlineDate: '2026-12-01',
+        completedAt: '2026-12-02T00:00:00.000Z',
+      }),
+      task({ id: 'normal-no-dl', sortOrder: 0 }),
+      task({ id: 'normal-late-dl', deadlineDate: '2026-12-10', sortOrder: 1 }),
+      task({ id: 'normal-soon-dl', deadlineDate: '2026-12-03', sortOrder: 2 }),
+      task({
+        id: 'lowest-soon',
+        priority: 'lowest',
+        deadlineDate: '2026-12-01',
+      }),
+      task({ id: 'highest', priority: 'highest', deadlineDate: '2026-12-20' }),
+    ]
+    expect([...list].sort(compareActiveTasks).map((t) => t.id)).toEqual([
+      'highest',
+      'normal-soon-dl',
+      'normal-late-dl',
+      'normal-no-dl',
+      'lowest-soon',
+      'done-hi',
     ])
   })
 })

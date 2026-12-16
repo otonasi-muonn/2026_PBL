@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import SplitCandidateEditor from '../components/SplitCandidateEditor'
 import { useAppData } from '../hooks/useAppData'
 import { requestTaskSplit } from '../lib/api'
@@ -14,13 +14,19 @@ import {
   addChildTasks,
   createTask,
   createTaskWithChildren,
+  getTask,
   softDeleteTask,
+  TASK_DESCRIPTION_MAX_LENGTH,
   TASK_TITLE_MAX_LENGTH,
   updateTask,
 } from '../lib/taskRepository'
-import type { TaskUpdate } from '../lib/taskRepository'
 import type { TaskEditFields } from '../lib/taskEdit'
-import { changedFields, editFieldsOf, withEditedStart } from '../lib/taskEdit'
+import {
+  changedFields,
+  editFieldsOf,
+  scheduleUpdate,
+  withEditedStart,
+} from '../lib/taskEdit'
 import { childrenOf, topLevelTasks } from '../lib/taskSelectors'
 import type { Task } from '../types/task'
 import './TaskAddPage.css'
@@ -54,36 +60,17 @@ type DateField = 'start' | 'end' | 'deadline'
 /** 詳細の日付入力の下書き。入力中は保持し、確定したときだけ反映する */
 type DateDraft = { id: string; field: DateField; value: string } | null
 
-/** 予定の開始日・終了日を 1 つ変えたときの更新内容（今日のタスクと同じ。開始日と終了日の前後が逆にならないようにそろえる） */
-function scheduleUpdate(
-  task: Task,
-  field: 'start' | 'end',
-  date: string | null,
-): TaskUpdate {
-  const start = task.scheduledStartDate
-  const end = task.scheduledEndDate
-  if (field === 'start') {
-    // 予定日を消したら予定なし。終了日より後にしたら単一日の予定にする
-    if (date === null)
-      return { scheduledStartDate: null, scheduledEndDate: null }
-    return {
-      scheduledStartDate: date,
-      scheduledEndDate: end === null || end < date ? date : end,
-    }
-  }
-  // 終了日を消したら開始日だけの単一日の予定にする
-  if (date === null)
-    return { scheduledStartDate: start, scheduledEndDate: start }
-  return {
-    scheduledStartDate: start === null || start > date ? date : start,
-    scheduledEndDate: date,
-  }
-}
-
 /** 編集中の行の下書き。original は編集を始めたときの値 */
 type EditDraft = TaskEditFields & {
   id: string
   original: TaskEditFields
+}
+
+/** 詳細の中の小タスク追加フォームの下書き */
+type ChildAddDraft = {
+  parentId: string
+  title: string
+  description: string
 }
 
 function scheduleLabel(task: Task): string | null {
@@ -96,7 +83,8 @@ function scheduleLabel(task: Task): string | null {
 export default function TaskAddPage() {
   const { status, tasks, errorMessage } = useAppData()
   const [title, setTitle] = useState('')
-  // 予定日の初期値は今日（登録したタスクが「今日のタスク」に表示される）
+  const [description, setDescription] = useState('')
+  // タスク開始日の初期値は今日（登録したタスクが「今日のタスク」に表示される）
   const [scheduledStart, setScheduledStart] = useState(() => todayLocalDate())
   const [scheduledEnd, setScheduledEnd] = useState('')
   const [deadline, setDeadline] = useState('')
@@ -105,24 +93,34 @@ export default function TaskAddPage() {
   const [formError, setFormError] = useState<string | null>(null)
   const [editing, setEditing] = useState<EditDraft | null>(null)
   const [listError, setListError] = useState<string | null>(null)
-  // ▼ で開いている親タスクの詳細（今日のタスクと同じ形）
+  // ▼ で開いている親タスクの詳細
   const [expandedIds, setExpandedIds] = useState<ReadonlySet<string>>(new Set())
   // 詳細の日付入力の下書き
   const [dateDraft, setDateDraft] = useState<DateDraft>(null)
-  // 詳細の中の「手動で追加」フォーム
-  const [addingChildForId, setAddingChildForId] = useState<string | null>(null)
-  const [newChildTitle, setNewChildTitle] = useState('')
-  // 登録済みの親タスクの AI 分割
+  // 詳細の中の「小タスクを手動で追加」フォーム
+  const [childAdd, setChildAdd] = useState<ChildAddDraft | null>(null)
+  // 登録済みの親タスクの AI 分割（分割中に親が削除・キャンセルされたら seq を進めて古い応答を破棄する）
   const [parentSplit, setParentSplit] = useState<ParentSplitState>({
     status: 'idle',
   })
+  const parentSplitSeqRef = useRef(0)
 
   const busy = saving || split.status === 'loading'
   const canSubmit = title.trim() !== '' && !busy
 
+  function handleNewStartChange(nextStart: string) {
+    setScheduledStart(nextStart)
+    if (nextStart === '') {
+      setScheduledEnd('')
+    } else if (scheduledEnd !== '' && scheduledEnd < nextStart) {
+      setScheduledEnd(nextStart)
+    }
+  }
+
   function newParentInput() {
     return {
       title,
+      description,
       scheduledStartDate: scheduledStart,
       scheduledEndDate: scheduledEnd,
       deadlineDate: deadline,
@@ -131,6 +129,7 @@ export default function TaskAddPage() {
 
   function resetForm() {
     setTitle('')
+    setDescription('')
     setScheduledStart(todayLocalDate())
     setScheduledEnd('')
     setDeadline('')
@@ -155,7 +154,7 @@ export default function TaskAddPage() {
     if (!canSubmit) return
     setFormError(null)
     setSplit({ status: 'loading' })
-    const result = await requestTaskSplit({ title })
+    const result = await requestTaskSplit({ title, description })
     setSplit(
       result.ok
         ? {
@@ -200,20 +199,33 @@ export default function TaskAddPage() {
     setExpandedIds((current) => new Set(current).add(id))
   }
 
-  // 登録済みの親タスクを、あとから AI 分割する（新規登録の startSplit と同じ
-  // requestTaskSplit を使い、候補は SplitCandidateEditor で確かめてから保存する）
+  // 登録済みの親タスクを、あとから AI 分割する
   async function startParentSplit(parent: Task) {
     if (saving || parentSplit.status !== 'idle') return
+    const seq = ++parentSplitSeqRef.current
     setListError(null)
     setParentSplit({ status: 'loading', parentId: parent.id })
-    // 候補が出たら詳細の中で確かめられるよう、詳細を開いておく
     expand(parent.id)
     const result = await requestTaskSplit({
       title: parent.title,
       description: parent.description,
     })
-    setParentSplit(
-      result.ok
+    if (parentSplitSeqRef.current !== seq) return
+    const latest = await getTask(parent.id)
+    if (parentSplitSeqRef.current !== seq) return
+    if (!latest || latest.deletedAt !== null) {
+      setParentSplit((current) =>
+        current.status !== 'idle' && current.parentId === parent.id
+          ? { status: 'idle' }
+          : current,
+      )
+      return
+    }
+    setParentSplit((current) => {
+      if (current.status !== 'loading' || current.parentId !== parent.id) {
+        return current
+      }
+      return result.ok
         ? {
             status: 'editing',
             parentId: parent.id,
@@ -225,8 +237,8 @@ export default function TaskAddPage() {
             parentId: parent.id,
             drafts: [],
             failureMessage: splitFailureMessage(result.reason, false),
-          },
-    )
+          }
+    })
   }
 
   async function confirmParentSplit(parentId: string) {
@@ -237,6 +249,7 @@ export default function TaskAddPage() {
     setListError(null)
     try {
       await addChildTasks(parentId, draftsToTaskInputs(drafts))
+      parentSplitSeqRef.current += 1
       setParentSplit({ status: 'idle' })
       expand(parentId)
     } catch (error) {
@@ -246,8 +259,7 @@ export default function TaskAddPage() {
     }
   }
 
-  // 詳細の日付は入力中は下書きのままにし、フォーカスが外れた／Enter の時点で
-  // 完全な日付（または空欄＝クリア）になっている場合だけ反映する（今日のタスクと同じ）
+  // 詳細の日付は入力中は下書きのままにし、フォーカスが外れた／Enter の時点で反映する
   async function commitDate(parent: Task) {
     const draft = dateDraft
     if (!draft || draft.id !== parent.id) return
@@ -295,7 +307,6 @@ export default function TaskAddPage() {
         }
         onBlur={() => void commitDate(parent)}
         onKeyDown={(event) => {
-          // Enter ではフォーカスを外し、onBlur で反映する（二重に保存しないため）
           if (event.key === 'Enter') {
             event.preventDefault()
             event.currentTarget.blur()
@@ -307,16 +318,20 @@ export default function TaskAddPage() {
 
   // 詳細の中から小タスクを手動で追加する（既存の子は変えない）
   async function addChild(parent: Task) {
-    const trimmedTitle = newChildTitle.trim()
-    if (!trimmedTitle || saving) return
+    const draft = childAdd
+    if (!draft || draft.parentId !== parent.id || !draft.title.trim() || saving)
+      return
     setSaving(true)
     setListError(null)
     try {
       await addChildTasks(parent.id, [
-        { title: trimmedTitle, origin: 'manual' },
+        {
+          title: draft.title,
+          description: draft.description,
+          origin: 'manual',
+        },
       ])
-      setAddingChildForId(null)
-      setNewChildTitle('')
+      setChildAdd((current) => (current === draft ? null : current))
     } catch (error) {
       setListError(toUserMessage(error))
     } finally {
@@ -337,7 +352,6 @@ export default function TaskAddPage() {
     try {
       const update = changedFields(draft.original, draft)
       if (Object.keys(update).length > 0) await updateTask(draft.id, update)
-      // 保存している間に入力し直したり、別の編集を始めたりしていたら、そちらは閉じない
       setEditing((current) => (current === draft ? null : current))
     } catch (error) {
       setListError(toUserMessage(error))
@@ -346,10 +360,12 @@ export default function TaskAddPage() {
 
   async function deleteTask(task: Task) {
     setListError(null)
+    if (parentSplit.status !== 'idle' && parentSplit.parentId === task.id) {
+      parentSplitSeqRef.current += 1
+      setParentSplit({ status: 'idle' })
+    }
     try {
-      // 親を削除すると、子も一緒に削除される（論理削除）
       await softDeleteTask(task.id)
-      // 編集中のタスク自身、またはその親を削除したら編集をやめる
       setEditing((current) => {
         if (current === null) return null
         const editingTask = tasks.find((t) => t.id === current.id)
@@ -357,30 +373,38 @@ export default function TaskAddPage() {
           ? null
           : current
       })
-      // 削除したタスクの詳細・手動追加・AI 分割の下書きも閉じる
       setExpandedIds((current) => {
         if (!current.has(task.id)) return current
         const next = new Set(current)
         next.delete(task.id)
         return next
       })
-      setAddingChildForId((current) => (current === task.id ? null : current))
+      setChildAdd((current) => (current?.parentId === task.id ? null : current))
       setDateDraft((current) => (current?.id === task.id ? null : current))
-      setParentSplit((current) =>
-        current.status !== 'idle' && current.parentId === task.id
-          ? { status: 'idle' }
-          : current,
-      )
+      setParentSplit((current) => {
+        if (current.status !== 'idle' && current.parentId === task.id) {
+          parentSplitSeqRef.current += 1
+          return { status: 'idle' }
+        }
+        return current
+      })
     } catch (error) {
       setListError(toUserMessage(error))
     }
   }
 
-  function renderTask(task: Task) {
+  function renderTask(
+    task: Task,
+    childSummary?: { done: number; total: number },
+  ) {
     const isParent = task.parentId === null
     const isEditing = editing?.id === task.id
     const schedule = scheduleLabel(task)
-    const completed = task.completedAt !== null
+    const completed =
+      task.completedAt !== null &&
+      (!childSummary ||
+        childSummary.total === 0 ||
+        childSummary.done === childSummary.total)
     const isExpanded = isParent && expandedIds.has(task.id)
     const isParentSplitting =
       parentSplit.status === 'loading' && parentSplit.parentId === task.id
@@ -419,39 +443,50 @@ export default function TaskAddPage() {
               }
               autoFocus
             />
+            <textarea
+              className="ui-input task-add-edit-description"
+              rows={2}
+              aria-label={`「${task.title}」の詳細説明を編集`}
+              placeholder="詳細説明・手順メモ（任意）"
+              value={editing.description}
+              maxLength={TASK_DESCRIPTION_MAX_LENGTH}
+              onChange={(event) =>
+                setEditing({ ...editing, description: event.target.value })
+              }
+            />
             <div className="task-add-edit-dates">
               <label className="task-add-edit-date">
-                予定
+                タスク開始日
                 <input
                   type="date"
                   className="ui-input"
                   value={editing.start}
-                  aria-label={`「${task.title}」の予定日`}
+                  aria-label={`「${task.title}」のタスク開始日`}
                   onChange={(event) =>
                     setEditing(withEditedStart(editing, event.target.value))
                   }
                 />
               </label>
               <label className="task-add-edit-date">
-                〜
+                達成予定日
                 <input
                   type="date"
                   className="ui-input"
                   value={editing.end}
                   min={editing.start || undefined}
-                  aria-label={`「${task.title}」の予定の終了日`}
+                  aria-label={`「${task.title}」の達成予定日`}
                   onChange={(event) =>
                     setEditing({ ...editing, end: event.target.value })
                   }
                 />
               </label>
               <label className="task-add-edit-date">
-                締切
+                完了締め切り
                 <input
                   type="date"
                   className="ui-input"
                   value={editing.deadline}
-                  aria-label={`「${task.title}」の締め切り`}
+                  aria-label={`「${task.title}」の完了締め切り`}
                   onChange={(event) =>
                     setEditing({ ...editing, deadline: event.target.value })
                   }
@@ -461,7 +496,7 @@ export default function TaskAddPage() {
             <div className="task-add-actions">
               <button
                 type="submit"
-                className="ui-button task-add-small-button"
+                className="ui-button ui-button-strong task-add-small-button"
                 aria-label={`「${task.title}」の変更を決定`}
                 disabled={!editing.title.trim()}
               >
@@ -478,21 +513,37 @@ export default function TaskAddPage() {
             </div>
           </form>
         ) : (
-          <span
-            className={
-              completed ? 'task-add-title completed' : 'task-add-title'
-            }
-          >
-            {task.title}
-          </span>
+          <div className="task-add-title-block">
+            <span
+              className={
+                completed ? 'task-add-title completed' : 'task-add-title'
+              }
+            >
+              {task.title}
+            </span>
+            {task.description && (
+              <p className="task-add-description">{task.description}</p>
+            )}
+          </div>
         )}
-        {task.origin === 'ai_split' && <span className="ui-pill">AI分割</span>}
-        {completed && <span className="ui-pill">完了</span>}
-        {schedule && <span className="ui-pill">{schedule}</span>}
-        {task.deadlineDate && (
-          <span className="ui-pill">
-            締切 {formatMonthDay(task.deadlineDate)}
-          </span>
+        {!isEditing && (
+          <div className="task-add-pills">
+            {childSummary && childSummary.total > 0 && (
+              <span className="ui-pill">
+                小タスク {childSummary.done}/{childSummary.total}
+              </span>
+            )}
+            {task.origin === 'ai_split' && (
+              <span className="ui-pill">AI分割</span>
+            )}
+            {completed && <span className="ui-pill">完了</span>}
+            {schedule && <span className="ui-pill">{schedule}</span>}
+            {task.deadlineDate && (
+              <span className="ui-pill">
+                締切 {formatMonthDay(task.deadlineDate)}
+              </span>
+            )}
+          </div>
         )}
         <div className="task-add-actions">
           {isParent && !isEditing && (
@@ -530,8 +581,7 @@ export default function TaskAddPage() {
   }
 
   function renderDetail(parent: Task, children: Task[]) {
-    const isAddingChild = addingChildForId === parent.id
-    // この親の AI 分割の候補（編集中のときだけ出す）
+    const activeChildAdd = childAdd?.parentId === parent.id ? childAdd : null
     const splitForParent =
       parentSplit.status === 'editing' && parentSplit.parentId === parent.id
         ? parentSplit
@@ -539,29 +589,34 @@ export default function TaskAddPage() {
     return (
       <div className="task-add-detail">
         <label className="task-add-detail-date">
-          予定:
-          {dateInput(parent, 'start', parent.scheduledStartDate, '予定日')}
+          タスク開始日:
+          {dateInput(
+            parent,
+            'start',
+            parent.scheduledStartDate,
+            'タスク開始日',
+          )}
         </label>
         <label className="task-add-detail-date">
-          〜{dateInput(parent, 'end', parent.scheduledEndDate, '予定の終了日')}
+          達成予定日:
+          {dateInput(parent, 'end', parent.scheduledEndDate, '達成予定日')}
         </label>
         <label className="task-add-detail-date">
-          締切:
-          {dateInput(parent, 'deadline', parent.deadlineDate, '締め切り')}
+          完了締め切り:
+          {dateInput(parent, 'deadline', parent.deadlineDate, '完了締め切り')}
         </label>
-        {!isAddingChild && (
+        {!activeChildAdd && (
           <button
             type="button"
             className="ui-button task-add-small-button task-add-manual-add"
-            onClick={() => {
-              setAddingChildForId(parent.id)
-              setNewChildTitle('')
-            }}
+            onClick={() =>
+              setChildAdd({ parentId: parent.id, title: '', description: '' })
+            }
           >
-            手動で追加
+            ＋ 手動で追加
           </button>
         )}
-        {isAddingChild && (
+        {activeChildAdd && (
           <form
             className="task-add-child-form"
             onSubmit={(event) => {
@@ -573,28 +628,43 @@ export default function TaskAddPage() {
               className="ui-input task-add-child-input"
               aria-label="追加する小タスク"
               placeholder="小タスクを入力"
-              value={newChildTitle}
+              value={activeChildAdd.title}
               maxLength={TASK_TITLE_MAX_LENGTH}
-              onChange={(event) => setNewChildTitle(event.target.value)}
+              onChange={(event) =>
+                setChildAdd({ ...activeChildAdd, title: event.target.value })
+              }
               autoFocus
             />
-            <button
-              type="submit"
-              className="ui-button ui-button-strong task-add-small-button"
-              disabled={!newChildTitle.trim() || saving}
-            >
-              追加
-            </button>
-            <button
-              type="button"
-              className="ui-button task-add-small-button"
-              onClick={() => {
-                setAddingChildForId(null)
-                setNewChildTitle('')
-              }}
-            >
-              キャンセル
-            </button>
+            <textarea
+              className="ui-input task-add-child-description"
+              rows={2}
+              aria-label="追加する小タスクの詳細説明"
+              placeholder="手順やメモ（任意）"
+              value={activeChildAdd.description}
+              maxLength={TASK_DESCRIPTION_MAX_LENGTH}
+              onChange={(event) =>
+                setChildAdd({
+                  ...activeChildAdd,
+                  description: event.target.value,
+                })
+              }
+            />
+            <div className="task-add-child-actions">
+              <button
+                type="submit"
+                className="ui-button ui-button-strong task-add-small-button"
+                disabled={!activeChildAdd.title.trim() || saving}
+              >
+                追加
+              </button>
+              <button
+                type="button"
+                className="ui-button task-add-small-button"
+                onClick={() => setChildAdd(null)}
+              >
+                キャンセル
+              </button>
+            </div>
           </form>
         )}
         {splitForParent && (
@@ -609,7 +679,10 @@ export default function TaskAddPage() {
                 setParentSplit({ ...splitForParent, drafts })
               }
               onConfirm={() => void confirmParentSplit(parent.id)}
-              onCancel={() => setParentSplit({ status: 'idle' })}
+              onCancel={() => {
+                parentSplitSeqRef.current += 1
+                setParentSplit({ status: 'idle' })
+              }}
             />
           </div>
         )}
@@ -628,50 +701,22 @@ export default function TaskAddPage() {
 
   return (
     <main className="page task-add-page">
+      <header className="page-header">
+        <h1>タスク追加</h1>
+        <p className="page-lead">
+          やりたいことを登録したり、AIで取り組みやすい小タスクに分けたりできます。
+        </p>
+      </header>
+
       <form
+        className="ui-box task-add-composer"
         noValidate
         onSubmit={(event) => {
           event.preventDefault()
           void addManually()
         }}
       >
-        <div className="task-add-header">
-          <h1>タスク追加</h1>
-          <div className="task-add-fields">
-            <label className="task-add-field">
-              <span className="task-add-field-label">予定日</span>
-              <input
-                type="date"
-                className="ui-input task-add-meta-input"
-                value={scheduledStart}
-                onChange={(event) => setScheduledStart(event.target.value)}
-              />
-            </label>
-            <label className="task-add-field">
-              <span className="task-add-field-label">終了日（期間のとき）</span>
-              <input
-                type="date"
-                className="ui-input task-add-meta-input"
-                value={scheduledEnd}
-                min={scheduledStart || undefined}
-                onChange={(event) => setScheduledEnd(event.target.value)}
-              />
-            </label>
-            <label className="task-add-field">
-              <span className="task-add-field-label">締め切り</span>
-              <input
-                type="date"
-                className="ui-input task-add-meta-input"
-                value={deadline}
-                onChange={(event) => setDeadline(event.target.value)}
-              />
-            </label>
-          </div>
-        </div>
-        <p className="ui-note">
-          登録したタスクはこの端末のブラウザに保存され、今日のタスク・今週の予定・カレンダーにも表示されます。予定日を入れたタスクは、その日の「今日のタスク」に並びます。
-        </p>
-        <div className="task-add-row">
+        <div className="task-add-entry-row">
           <input
             className="ui-input task-add-entry-input"
             aria-label="タスク・目標"
@@ -681,26 +726,76 @@ export default function TaskAddPage() {
             disabled={split.status !== 'idle'}
             onChange={(event) => setTitle(event.target.value)}
           />
-          <button
-            type="submit"
-            className="ui-button"
-            disabled={!canSubmit || split.status !== 'idle'}
-          >
-            手動で追加
-          </button>
-          <button
-            type="button"
-            className="ui-button ui-button-strong"
-            disabled={!canSubmit || split.status !== 'idle'}
-            onClick={() => void startSplit()}
-          >
-            {split.status === 'loading' ? '分割中…' : 'AI分割'}
-          </button>
+          <div className="task-add-entry-buttons">
+            <button
+              type="submit"
+              className="ui-button"
+              disabled={!canSubmit || split.status !== 'idle'}
+            >
+              手動で追加
+            </button>
+            <button
+              type="button"
+              className="ui-button ui-button-strong"
+              disabled={!canSubmit || split.status !== 'idle'}
+              onClick={() => void startSplit()}
+            >
+              {split.status === 'loading' ? '分割中…' : 'AI分割'}
+            </button>
+          </div>
         </div>
+
+        <label className="task-add-description-field">
+          <span className="task-add-field-label">詳細説明・メモ（任意）</span>
+          <textarea
+            className="ui-input task-add-description-input"
+            rows={2}
+            aria-label="詳細説明"
+            placeholder="範囲や手順、メモなど（AI分割のヒントにも使われます）"
+            value={description}
+            maxLength={TASK_DESCRIPTION_MAX_LENGTH}
+            disabled={split.status !== 'idle'}
+            onChange={(event) => setDescription(event.target.value)}
+          />
+        </label>
+
+        <div className="task-add-fields">
+          <label className="task-add-field">
+            <span className="task-add-field-label">タスク開始日</span>
+            <input
+              type="date"
+              className="ui-input task-add-meta-input"
+              value={scheduledStart}
+              disabled={split.status !== 'idle'}
+              onChange={(event) => handleNewStartChange(event.target.value)}
+            />
+          </label>
+          <label className="task-add-field">
+            <span className="task-add-field-label">達成予定日</span>
+            <input
+              type="date"
+              className="ui-input task-add-meta-input"
+              value={scheduledEnd}
+              min={scheduledStart || undefined}
+              disabled={split.status !== 'idle'}
+              onChange={(event) => setScheduledEnd(event.target.value)}
+            />
+          </label>
+          <label className="task-add-field">
+            <span className="task-add-field-label">完了締め切り</span>
+            <input
+              type="date"
+              className="ui-input task-add-meta-input"
+              value={deadline}
+              disabled={split.status !== 'idle'}
+              onChange={(event) => setDeadline(event.target.value)}
+            />
+          </label>
+        </div>
+
         <p className="task-add-help">
-          「AI分割」を押すと、タスク名がAIの処理のためにサーバーへ送信されます。個人情報や機密情報は入力しないでください。分割の結果は候補として表示され、確定するまで保存されません。登録したタスクの
-          ▼ を開くと、締切の変更・小タスクの手動追加・登録済みタスクの AI
-          分割ができます。
+          ※
+          AI分割やタスク完了の褒め言葉生成ではタスク名・説明がAI処理へ送信されるため、個人情報は入力しないでください。
         </p>
         {formError && (
           <p className="task-add-error" role="alert">
@@ -745,18 +840,24 @@ export default function TaskAddPage() {
           </p>
         ) : parents.length === 0 ? (
           <p className="task-add-empty">
-            まだタスクはありません。上の入力欄から追加できます。
+            まだタスクはありません。上のフォームから追加できます。
           </p>
         ) : (
           <ul className="task-add-list" role="list">
             {parents.map((parent) => {
               const children = childrenOf(tasks, parent.id)
+              const doneChildren = children.filter(
+                (child) => child.completedAt !== null,
+              ).length
               return (
                 <li
                   key={parent.id}
                   className="task-add-group task-add-parent-box"
                 >
-                  {renderTask(parent)}
+                  {renderTask(parent, {
+                    done: doneChildren,
+                    total: children.length,
+                  })}
                   {expandedIds.has(parent.id) && renderDetail(parent, children)}
                 </li>
               )
