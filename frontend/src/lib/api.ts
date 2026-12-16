@@ -65,6 +65,18 @@ export type SplitResult =
 
 export type PraiseMessageResult = { message: string; source: PraiseSource }
 
+export type RsesFailureReason =
+  | 'invalid_input' // 回答が10件揃っていない（通信しない）
+  | 'rate_limited' // 429（短時間に送りすぎ）
+  | 'http_error' // 429 以外の 200 でない応答
+  | 'timeout'
+  | 'network_error'
+  | 'invalid_response' // 形式が仕様と違う
+
+export type RsesResult =
+  | { ok: true; score: RsesScoreResultData }
+  | { ok: false; reason: RsesFailureReason }
+
 const defaultFetch: FetchFunction = (url, init) => fetch(url, init)
 
 function isTimeoutError(error: unknown): boolean {
@@ -263,26 +275,42 @@ export function parseRsesScoreResponse(
   return { itemScores: validatedScores, totalScore }
 }
 
-/** RSES-J の採点結果を取得する。失敗したら null を返す（例外は投げない） */
+/** RSES-J の採点結果を取得する。失敗したら理由を返す（例外は投げない） */
 export async function requestRsesScore(
   answers: RsesAnswerValue[],
   options: ApiOptions = {},
-): Promise<RsesScoreResultData | null> {
+): Promise<RsesResult> {
   // 10問揃っていない場合は通信せずに失敗とする
-  if (answers.length !== RSES_ITEM_COUNT) return null
+  if (answers.length !== RSES_ITEM_COUNT) {
+    return { ok: false, reason: 'invalid_input' }
+  }
 
+  let response: Response
   try {
-    const response = await postJson(
+    response = await postJson(
       '/api/questionnaires/rses-j/score',
       { answers },
       RSES_TIMEOUT_MS,
       options,
     )
-    if (response.status !== 200) return null // 仕様では 200 だけが成功
-
-    return parseRsesScoreResponse(await response.json())
-  } catch {
-    // 通信エラー・壊れた JSON は null を返す
-    return null
+  } catch (error) {
+    return {
+      ok: false,
+      reason: isTimeoutError(error) ? 'timeout' : 'network_error',
+    }
+  }
+  if (response.status === 429) return { ok: false, reason: 'rate_limited' }
+  // 仕様では 200 だけが成功（201 などの 2xx も失敗として扱う）
+  if (response.status !== 200) return { ok: false, reason: 'http_error' }
+  try {
+    const score = parseRsesScoreResponse(await response.json())
+    return score
+      ? { ok: true, score }
+      : { ok: false, reason: 'invalid_response' }
+  } catch (error) {
+    return {
+      ok: false,
+      reason: isTimeoutError(error) ? 'timeout' : 'invalid_response',
+    }
   }
 }

@@ -198,7 +198,7 @@ describe('requestRsesScore', () => {
   test('10件の回答を送り、採点結果を返す', async () => {
     const api = fakeFetch(() => Response.json(validRsesResponse))
     const result = await requestRsesScore(rsesAnswers(), { fetch: api.fetch })
-    expect(result).toEqual(validRsesResponse)
+    expect(result).toEqual({ ok: true, score: validRsesResponse })
     expect(api.calls).toEqual([
       {
         url: '/api/questionnaires/rses-j/score',
@@ -207,29 +207,56 @@ describe('requestRsesScore', () => {
     ])
   })
   test.each([502, 201, 202])(
-    '200 以外（%i）は null（形の合う JSON でも受け付けない）',
+    '200 以外（%i）は http_error（形の合う JSON でも受け付けない）',
     async (status) => {
       const api = fakeFetch(() => Response.json(validRsesResponse, { status }))
       expect(
         await requestRsesScore(rsesAnswers(), { fetch: api.fetch }),
-      ).toBeNull()
+      ).toEqual({ ok: false, reason: 'http_error' })
     },
   )
-
-  test('通信エラーは null', async () => {
+  test('429 は rate_limited', async () => {
+    const api = fakeFetch(() => Response.json({}, { status: 429 }))
+    expect(await requestRsesScore(rsesAnswers(), { fetch: api.fetch })).toEqual(
+      { ok: false, reason: 'rate_limited' },
+    )
+  })
+  test('形式が仕様と違う応答・壊れた JSON は invalid_response', async () => {
+    const wrongShape = fakeFetch(() =>
+      Response.json({ ...validRsesResponse, totalScore: 99 }),
+    )
+    expect(
+      await requestRsesScore(rsesAnswers(), { fetch: wrongShape.fetch }),
+    ).toEqual({ ok: false, reason: 'invalid_response' })
+    const broken = fakeFetch(() => new Response('{', { status: 200 }))
+    expect(
+      await requestRsesScore(rsesAnswers(), { fetch: broken.fetch }),
+    ).toEqual({ ok: false, reason: 'invalid_response' })
+  })
+  test('タイムアウトと通信エラーを区別する', async () => {
+    const timeout: FetchFunction = async () => {
+      throw new DOMException('timeout', 'TimeoutError')
+    }
+    expect(await requestRsesScore(rsesAnswers(), { fetch: timeout })).toEqual({
+      ok: false,
+      reason: 'timeout',
+    })
     const offline: FetchFunction = async () => {
       throw new TypeError('Failed to fetch')
     }
-    expect(await requestRsesScore(rsesAnswers(), { fetch: offline })).toBeNull()
+    expect(await requestRsesScore(rsesAnswers(), { fetch: offline })).toEqual({
+      ok: false,
+      reason: 'network_error',
+    })
   })
-  test('回答が10件でない場合は通信せず null', async () => {
+  test('回答が10件でない場合は通信せず invalid_input', async () => {
     const api = fakeFetch(() => Response.json(validRsesResponse))
     expect(
       await requestRsesScore(rsesAnswers(9), { fetch: api.fetch }),
-    ).toBeNull()
+    ).toEqual({ ok: false, reason: 'invalid_input' })
     expect(
       await requestRsesScore(rsesAnswers(11), { fetch: api.fetch }),
-    ).toBeNull()
+    ).toEqual({ ok: false, reason: 'invalid_input' })
     expect(api.calls).toEqual([])
   })
 })

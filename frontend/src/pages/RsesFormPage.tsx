@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { requestRsesScore } from '../lib/api'
+import { rsesFailureMessage } from '../lib/rses'
 import type {
   RsesAnswerValue,
   RsesScoreResultData,
@@ -59,16 +60,14 @@ export default function RsesFormPage() {
       (_, index) => answers[index + 1],
     )
 
-    // バックエンドの採点 API を呼ぶ（失敗時は例外ではなく null が返る）
+    // バックエンドの採点APIを呼ぶ（失敗時は例外ではなく `ok: false` と理由が返る）
     const result = await requestRsesScore(orderedAnswers)
 
-    if (result !== null) {
-      setScoreResult(result)
+    if (result.ok) {
+      setScoreResult(result.score)
       setStatus('completed')
     } else {
-      setErrorMessage(
-        '採点に失敗しました。通信状況を確認して、もう一度「回答を完了する」を押してください。',
-      )
+      setErrorMessage(rsesFailureMessage(result.reason))
       setStatus('answering')
     }
   }
