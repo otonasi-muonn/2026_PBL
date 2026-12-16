@@ -212,6 +212,7 @@ export const RSES_ITEM_SCORE_MIN = 1 // RSES-J の項目の最小スコア
 export const RSES_ITEM_SCORE_MAX = 4 // RSES-J の項目の最大スコア
 export const RSES_TOTAL_SCORE_MIN = RSES_ITEM_COUNT * RSES_ITEM_SCORE_MIN // RSES-J の合計スコアの最小値(10)
 export const RSES_TOTAL_SCORE_MAX = RSES_ITEM_COUNT * RSES_ITEM_SCORE_MAX // RSES-J の合計スコアの最大値(40)
+export const RSES_TIMEOUT_MS = 10_000 // RSES-J の採点結果を取得するAPIのタイムアウト
 
 /** /api/questionnaires/rses-j/score の応答を確かめる。仕様に合わなければ null */
 export function parseRsesScoreResponse(
