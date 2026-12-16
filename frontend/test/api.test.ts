@@ -2,10 +2,13 @@ import { describe, expect, test } from 'bun:test'
 import './setup'
 import type { FetchFunction } from '../src/lib/api'
 import {
+  parseRsesScoreResponse,
   parseSplitResponse,
   requestPraiseMessage,
+  requestRsesScore,
   requestTaskSplit,
 } from '../src/lib/api'
+import type { RsesAnswerValue } from '../src/types/questionnaire'
 
 function fakeFetch(respond: () => Response | Promise<Response>) {
   const calls: { url: string; body: unknown }[] = []
@@ -158,5 +161,75 @@ describe('requestPraiseMessage', () => {
       { fetch: api.fetch, random: () => 0 },
     )
     expect(result.source).toBe('fallback')
+  })
+})
+
+const rsesAnswers = (length = 10): RsesAnswerValue[] =>
+  Array.from({ length }, () => 'agree')
+
+const validRsesResponse = {
+  itemScores: Array(10).fill(3),
+  totalScore: 30,
+}
+
+describe('parseRsesScoreResponse', () => {
+  test('10件のスコアと一致する合計を受け付ける', () => {
+    expect(parseRsesScoreResponse(validRsesResponse)).toEqual(validRsesResponse)
+  })
+
+  test.each([
+    ['件数の不一致（9件）', { itemScores: Array(9).fill(3), totalScore: 27 }],
+    ['件数の不一致（11件）', { itemScores: Array(11).fill(3), totalScore: 33 }],
+    [
+      '範囲外の値（0）',
+      { itemScores: [0, ...Array(9).fill(3)], totalScore: 27 },
+    ],
+    [
+      '範囲外の値（5）',
+      { itemScores: [5, ...Array(9).fill(3)], totalScore: 32 },
+    ],
+    ['合計の不一致', { itemScores: Array(10).fill(3), totalScore: 31 }],
+  ])('仕様に合わない応答（%s）は null', (_, data) => {
+    expect(parseRsesScoreResponse(data)).toBeNull()
+  })
+})
+
+describe('requestRsesScore', () => {
+  test('10件の回答を送り、採点結果を返す', async () => {
+    const api = fakeFetch(() => Response.json(validRsesResponse))
+    const result = await requestRsesScore(rsesAnswers(), { fetch: api.fetch })
+    expect(result).toEqual(validRsesResponse)
+    expect(api.calls).toEqual([
+      {
+        url: '/api/questionnaires/rses-j/score',
+        body: { answers: rsesAnswers() },
+      },
+    ])
+  })
+  test.each([502, 201, 202])(
+    '200 以外（%i）は null（形の合う JSON でも受け付けない）',
+    async (status) => {
+      const api = fakeFetch(() => Response.json(validRsesResponse, { status }))
+      expect(
+        await requestRsesScore(rsesAnswers(), { fetch: api.fetch }),
+      ).toBeNull()
+    },
+  )
+
+  test('通信エラーは null', async () => {
+    const offline: FetchFunction = async () => {
+      throw new TypeError('Failed to fetch')
+    }
+    expect(await requestRsesScore(rsesAnswers(), { fetch: offline })).toBeNull()
+  })
+  test('回答が10件でない場合は通信せず null', async () => {
+    const api = fakeFetch(() => Response.json(validRsesResponse))
+    expect(
+      await requestRsesScore(rsesAnswers(9), { fetch: api.fetch }),
+    ).toBeNull()
+    expect(
+      await requestRsesScore(rsesAnswers(11), { fetch: api.fetch }),
+    ).toBeNull()
+    expect(api.calls).toEqual([])
   })
 })
