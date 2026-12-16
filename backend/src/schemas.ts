@@ -149,8 +149,7 @@ const UTC_OFFSET_MINUTES_MAX = 14 * 60
 
 const RESPONSE_ID_MESSAGE = 'responseId はUUIDで入力してください'
 const PARTICIPANT_ID_MESSAGE = 'participantId はUUIDで入力してください'
-const ANSWERED_AT_MESSAGE =
-  'answeredAt はUTC ISO 8601形式で入力してください'
+const ANSWERED_AT_MESSAGE = 'answeredAt はUTC ISO 8601形式で入力してください'
 const UTC_OFFSET_MESSAGE = `utcOffsetMinutes は ${UTC_OFFSET_MINUTES_MIN}~${UTC_OFFSET_MINUTES_MAX} の整数で入力してください`
 
 // アプリの動作モード (開発中に作ったデータを分析時に除外するため)
