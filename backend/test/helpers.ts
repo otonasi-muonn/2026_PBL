@@ -17,7 +17,6 @@ export function createTestEnv(overrides: Partial<Bindings> = {}): Bindings {
     PRAISE_MODEL: 'test-model',
     SPLIT_FALLBACK_MODEL: 'test-fallback-model',
     PRAISE_FALLBACK_MODEL: 'test-fallback-model',
-    ALLOWED_ORIGIN: 'http://localhost:5173',
     USE_MOCK: 'true',
     RATE_LIMITER: mockRateLimiter,
     ...overrides,

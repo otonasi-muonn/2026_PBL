@@ -1,5 +1,4 @@
 import { Hono } from 'hono'
-import { cors } from 'hono/cors'
 import { logger } from 'hono/logger'
 import praise from './routes/praise'
 import questionnaires from './routes/questionnaires'
@@ -35,16 +34,11 @@ app.use('*', async (c, next) => {
   c.header('Cache-Control', 'no-store')
 })
 
+// CORS は設定しない．フロントエンドと API は常に同一オリジンで動くため
+// (本番: 同じ Worker の Static Assets / 開発: Vite の proxy)．
+// 別オリジンのブラウザからはレスポンスを読めない (CORS ヘッダを返さない)
 app.use(
   '/api/*',
-  cors({
-    origin: (origin, c) => (origin === c.env.ALLOWED_ORIGIN ? origin : null),
-    // 現時点では GET / POST しか使用していないため
-    allowMethods: ['GET', 'POST'],
-    allowHeaders: ['Content-Type'],
-    maxAge: 600,
-  }),
-
   // 日本語1文字はUTF-8で3バイトなため，タイトル100文字 + 本文500文字で約1.8KB+
   bodyLimit({
     maxSize: 4 * 1024,

@@ -1,5 +1,8 @@
 name: CI
 
+# - PR と main への push で検査 (check) を行う
+# - main への push で検査が全て通ったときだけ，本番 (Cloudflare Workers) へデプロイ (deploy) する
+# 手順・運用は docs/20261216_deployment.md を参照
 on:
   push:
     branches: [main]
@@ -9,11 +12,18 @@ on:
 permissions:
   contents: read
 
+# 同じブランチ・PR の実行は 1 つずつ行う
+# - PR: 新しい push があれば，古い実行は不要なので取り消す
+# - main: 取り消さずに順番に実行する (古いコミットが後からデプロイされないようにするため)
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
   check:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: oven-sh/setup-bun@v2
         with:
           bun-version: '1.4.4'
@@ -30,6 +40,10 @@ jobs:
         working-directory: frontend
         run: bun run check
 
+      - name: Test frontend
+        working-directory: frontend
+        run: bun run test
+
       - name: Check backend (lint, format)
         working-directory: backend
         run: bun run check
@@ -37,3 +51,64 @@ jobs:
       - name: Test backend
         working-directory: backend
         run: bun run test
+
+      # 本番の設定 (wrangler.jsonc) とビルド結果でデプロイできるかを，アップロードせずに確認する
+      # (設定ミスやバンドルできない import を，マージ前の PR の段階で見つけるため)
+      - name: Check deploy (dry run)
+        working-directory: backend
+        run: bunx wrangler deploy --dry-run --env production
+
+  deploy:
+    needs: check
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    environment:
+      name: production
+      url: ${{ steps.deploy.outputs.url }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: '1.4.4'
+
+      - name: Install frontend dependencies
+        working-directory: frontend
+        run: bun install --frozen-lockfile
+
+      - name: Install backend dependencies
+        working-directory: backend
+        run: bun install --frozen-lockfile
+
+      # 古い実行を Re-run したときなどに，古いコミットで本番を上書きしないよう，
+      # このコミットが main の最新のときだけデプロイを続ける
+      - name: Check that this is the latest commit on main
+        run: |
+          latest=$(git ls-remote origin refs/heads/main | cut -f1)
+          if [ "$latest" != "$GITHUB_SHA" ]; then
+            echo "::error::main の最新コミット (${latest}) ではないため，デプロイを中止しました．本番は変更されていません．(最新コミットのデプロイは，そのコミットの CI で行われます)"
+            exit 1
+          fi
+
+      # `bun run deploy` = フロントエンドのビルド + `wrangler deploy --env production`
+      # --message は wrangler deploy に渡り，Cloudflare 側の各バージョンにコミットを記録する (ロールバック時の目印)
+      - name: Deploy to Cloudflare Workers
+        id: deploy
+        working-directory: backend
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          # 公開URLなどのデプロイ結果を書き出す先
+          WRANGLER_OUTPUT_FILE_PATH: ${{ runner.temp }}/wrangler-output.json
+        run: |
+          bun run deploy --message "${{ github.sha }}"
+          url=$(jq -r 'select(.type == "deploy") | .targets[0]' "$WRANGLER_OUTPUT_FILE_PATH")
+          echo "url=$url" >> "$GITHUB_OUTPUT"
+
+      # 公開されたアプリと API が応答するかを確認する
+      # 失敗するとジョブが赤くなり通知が届くが，新しいバージョンは公開済みで自動では戻らない
+      - name: Smoke test
+        env:
+          URL: ${{ steps.deploy.outputs.url }}
+        run: |
+          curl -fsS --retry 10 --retry-delay 6 --retry-all-errors "$URL/api/health" | grep -q '"status":"ok"'
+          curl -fsS --retry 10 --retry-delay 6 --retry-all-errors "$URL/" | grep -q '<div id="root">'

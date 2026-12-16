@@ -1,0 +1,8 @@
+# 本番 (Cloudflare Workers Static Assets) で静的ファイルに付けるヘッダ
+# 参考: https://developers.cloudflare.com/workers/static-assets/headers/
+# (API のレスポンスには backend/src/index.ts の secureHeaders が付く．開発サーバ (Vite) では使われない)
+/*
+  X-Content-Type-Options: nosniff
+  X-Frame-Options: DENY
+  Content-Security-Policy: frame-ancestors 'none'
+  Referrer-Policy: no-referrer
