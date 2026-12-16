@@ -8,14 +8,20 @@ import {
 import { compareByCreation, isTaskOnDate, tasksOnDate } from './taskSelectors'
 
 // 達成量の集計（カレンダーの日別の円、およびマイページの週・月別の積み重ね表示で使う）。
-// 未達成を責めるのではなく、予定の達成と予定外の当日達成の両方を積み重ねとして数える。
+// カレンダー・マイページともに「実際に完了した日（completedAt のローカル日付）」を達成量の基準とし、
+// カレンダーでは予定・締切がある日の予定表示もあわせて維持する。
+
+/** 日別の達成リングが 1 周（100%）に満ちる完了件数の目安 */
+const DAILY_ACHIEVEMENT_RING_TARGET = 3
 
 export type DayAchievement = {
   /** その日の予定・締切タスクと、予定外だがその日に完了したタスク */
   tasks: Task[]
-  completed: number
-  total: number
-  /** 0〜1（total が 0 のときは 0） */
+  /** その日に予定または締切があるタスクの件数 */
+  plannedCount: number
+  /** その日に実際に完了したタスクの件数（マイページの日別達成数と同一） */
+  completedCount: number
+  /** 達成リングの満ち具合 0〜1（completedCount が 0 のときは 0） */
   ratio: number
 }
 
@@ -37,7 +43,7 @@ export type PeriodAchievementSummary = {
 }
 
 /** その日に完了した（completedAt のローカル日付が一致する）有効タスクか */
-function isCompletedOnDate(task: Task, date: LocalDate): boolean {
+export function isCompletedOnDate(task: Task, date: LocalDate): boolean {
   return (
     task.deletedAt === null &&
     task.completedAt !== null &&
@@ -45,25 +51,25 @@ function isCompletedOnDate(task: Task, date: LocalDate): boolean {
   )
 }
 
-/** カレンダーの 1 日ぶんの達成量と対象タスクを返す */
+/** カレンダーの 1 日ぶんの達成量（実完了日基準）と表示対象タスクを返す */
 export function summarizeDayAchievement(
   tasks: Task[],
   date: LocalDate,
 ): DayAchievement {
   const planned = tasksOnDate(tasks, date)
-  const extraCompleted = tasks
-    .filter(
-      (task) => !isTaskOnDate(task, date) && isCompletedOnDate(task, date),
-    )
+  const completedOnDay = tasks.filter((task) => isCompletedOnDate(task, date))
+  const extraCompleted = completedOnDay
+    .filter((task) => !isTaskOnDate(task, date))
     .sort(compareByCreation)
-  const all = [...planned, ...extraCompleted]
-  const total = all.length
-  const completed = all.filter((task) => task.completedAt !== null).length
+  const completedCount = completedOnDay.length
   return {
-    tasks: all,
-    completed,
-    total,
-    ratio: total === 0 ? 0 : completed / total,
+    tasks: [...planned, ...extraCompleted],
+    plannedCount: planned.length,
+    completedCount,
+    ratio:
+      completedCount === 0
+        ? 0
+        : Math.min(1, completedCount / DAILY_ACHIEVEMENT_RING_TARGET),
   }
 }
 

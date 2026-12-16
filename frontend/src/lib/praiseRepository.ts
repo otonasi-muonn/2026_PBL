@@ -86,11 +86,13 @@ export async function savePraiseRecord(
 }
 
 /**
- * 現在完了している有効なタスクに対して褒め記録を新規保存または上書き更新する。
- * API 応答待ちの間にタスクが削除されたり未完了へ戻されたりしていた場合は保存せず null を返す。
+ * 現在完了している有効なタスクに対して褒め記録を新規保存、または未評価の既存記録を新しい ID で置き換える。
+ * - API 応答待ちの間にタスクが削除・未完了へ戻された場合や、別の完了操作（completedAt 不一致）に変わっていた場合は保存せず null を返す。
+ * - すでに評価済み（rating !== null）の褒め記録がある場合は、既存評価を消失させないため上書きせず null を返す。
+ * - 未評価の既存記録を置き換える際は旧レコードを削除して新しい ID を採番し、古いメッセージへの評価が新メッセージに誤登録されるのを防ぐ。
  */
 export async function upsertPraiseRecordForCompletedTask(
-  input: NewPraiseRecordInput,
+  input: NewPraiseRecordInput & { expectedCompletedAt?: string },
   options: ClockOptions = {},
 ): Promise<PraiseRecord | null> {
   const message = input.message.trim()
@@ -108,10 +110,20 @@ export async function upsertPraiseRecordForCompletedTask(
       if (!task || task.deletedAt !== null || task.completedAt === null) {
         return null
       }
+      if (
+        input.expectedCompletedAt !== undefined &&
+        task.completedAt !== input.expectedCompletedAt
+      ) {
+        return null
+      }
       const store = tx.objectStore('praiseRecords')
       const existing = await store.index('byTaskId').get(input.taskId)
+      if (existing) {
+        if (existing.rating !== null) return null
+        await store.delete(existing.id)
+      }
       const next: PraiseRecord = {
-        id: existing?.id ?? createId(),
+        id: createId(),
         taskId: input.taskId,
         taskTitleSnapshot: input.taskTitleSnapshot,
         parentTitleSnapshot: input.parentTitleSnapshot,
@@ -122,7 +134,7 @@ export async function upsertPraiseRecordForCompletedTask(
         rating: null,
         ratedAt: null,
       }
-      await store.put(next)
+      await store.add(next)
       return next
     },
   )

@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import SplitCandidateEditor from '../components/SplitCandidateEditor'
 import { useAppData } from '../hooks/useAppData'
 import { requestTaskSplit } from '../lib/api'
@@ -14,6 +14,7 @@ import {
   addChildTasks,
   createTask,
   createTaskWithChildren,
+  getTask,
   softDeleteTask,
   TASK_DESCRIPTION_MAX_LENGTH,
   TASK_TITLE_MAX_LENGTH,
@@ -98,10 +99,11 @@ export default function TaskAddPage() {
   const [dateDraft, setDateDraft] = useState<DateDraft>(null)
   // 詳細の中の「小タスクを手動で追加」フォーム
   const [childAdd, setChildAdd] = useState<ChildAddDraft | null>(null)
-  // 登録済みの親タスクの AI 分割
+  // 登録済みの親タスクの AI 分割（分割中に親が削除・キャンセルされたら seq を進めて古い応答を破棄する）
   const [parentSplit, setParentSplit] = useState<ParentSplitState>({
     status: 'idle',
   })
+  const parentSplitSeqRef = useRef(0)
 
   const busy = saving || split.status === 'loading'
   const canSubmit = title.trim() !== '' && !busy
@@ -200,6 +202,7 @@ export default function TaskAddPage() {
   // 登録済みの親タスクを、あとから AI 分割する
   async function startParentSplit(parent: Task) {
     if (saving || parentSplit.status !== 'idle') return
+    const seq = ++parentSplitSeqRef.current
     setListError(null)
     setParentSplit({ status: 'loading', parentId: parent.id })
     expand(parent.id)
@@ -207,8 +210,22 @@ export default function TaskAddPage() {
       title: parent.title,
       description: parent.description,
     })
-    setParentSplit(
-      result.ok
+    if (parentSplitSeqRef.current !== seq) return
+    const latest = await getTask(parent.id)
+    if (parentSplitSeqRef.current !== seq) return
+    if (!latest || latest.deletedAt !== null) {
+      setParentSplit((current) =>
+        current.status !== 'idle' && current.parentId === parent.id
+          ? { status: 'idle' }
+          : current,
+      )
+      return
+    }
+    setParentSplit((current) => {
+      if (current.status !== 'loading' || current.parentId !== parent.id) {
+        return current
+      }
+      return result.ok
         ? {
             status: 'editing',
             parentId: parent.id,
@@ -220,8 +237,8 @@ export default function TaskAddPage() {
             parentId: parent.id,
             drafts: [],
             failureMessage: splitFailureMessage(result.reason, false),
-          },
-    )
+          }
+    })
   }
 
   async function confirmParentSplit(parentId: string) {
@@ -232,6 +249,7 @@ export default function TaskAddPage() {
     setListError(null)
     try {
       await addChildTasks(parentId, draftsToTaskInputs(drafts))
+      parentSplitSeqRef.current += 1
       setParentSplit({ status: 'idle' })
       expand(parentId)
     } catch (error) {
@@ -342,6 +360,10 @@ export default function TaskAddPage() {
 
   async function deleteTask(task: Task) {
     setListError(null)
+    if (parentSplit.status !== 'idle' && parentSplit.parentId === task.id) {
+      parentSplitSeqRef.current += 1
+      setParentSplit({ status: 'idle' })
+    }
     try {
       await softDeleteTask(task.id)
       setEditing((current) => {
@@ -359,11 +381,13 @@ export default function TaskAddPage() {
       })
       setChildAdd((current) => (current?.parentId === task.id ? null : current))
       setDateDraft((current) => (current?.id === task.id ? null : current))
-      setParentSplit((current) =>
-        current.status !== 'idle' && current.parentId === task.id
-          ? { status: 'idle' }
-          : current,
-      )
+      setParentSplit((current) => {
+        if (current.status !== 'idle' && current.parentId === task.id) {
+          parentSplitSeqRef.current += 1
+          return { status: 'idle' }
+        }
+        return current
+      })
     } catch (error) {
       setListError(toUserMessage(error))
     }
@@ -651,7 +675,10 @@ export default function TaskAddPage() {
                 setParentSplit({ ...splitForParent, drafts })
               }
               onConfirm={() => void confirmParentSplit(parent.id)}
-              onCancel={() => setParentSplit({ status: 'idle' })}
+              onCancel={() => {
+                parentSplitSeqRef.current += 1
+                setParentSplit({ status: 'idle' })
+              }}
             />
           </div>
         )}

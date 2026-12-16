@@ -170,6 +170,13 @@
   line-height: 1.1;
 }
 
+.calendar-day-plan-count {
+  font-size: 0.68rem;
+  font-weight: 500;
+  color: var(--ui-muted);
+  line-height: 1.1;
+}
+
 /* 下部の選択日詳細 */
 .calendar-details {
   margin-top: 16px;
@@ -182,6 +189,13 @@
   justify-content: space-between;
   gap: 8px;
   margin-bottom: 12px;
+}
+
+.calendar-details-pills {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
 }
 
 .calendar-summary-pill {

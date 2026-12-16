@@ -5,7 +5,7 @@ import {
   summarizeMonthlyAchievements,
   summarizeWeeklyAchievements,
 } from '../lib/achievement'
-import { toUserMessage } from '../lib/dataErrors'
+import { DataOperationError, toUserMessage } from '../lib/dataErrors'
 import { diffInDays, isoToLocalDate, localDateToDate } from '../lib/dateUtils'
 import { downloadTextFile } from '../lib/download'
 import { ratePraiseRecord } from '../lib/praiseRepository'
@@ -143,6 +143,9 @@ export default function MyPage() {
     try {
       await ratePraiseRecord(id, rating)
     } catch (error) {
+      if (error instanceof DataOperationError && error.code === 'not_found') {
+        return
+      }
       setActionError(toUserMessage(error))
     }
   }

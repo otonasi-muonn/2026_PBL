@@ -4,7 +4,7 @@ import SplitCandidateEditor from '../components/SplitCandidateEditor'
 import { useAppData } from '../hooks/useAppData'
 import { useToday } from '../hooks/useToday'
 import { requestTaskSplit } from '../lib/api'
-import { toUserMessage } from '../lib/dataErrors'
+import { DataOperationError, toUserMessage } from '../lib/dataErrors'
 import { formatMonthDay, isLocalDate, todayLocalDate } from '../lib/dateUtils'
 import { runExclusive } from '../lib/exclusive'
 import { ratePraiseRecord } from '../lib/praiseRepository'
@@ -216,15 +216,31 @@ function TaskRow({
     })
   }
 
+  const splitSeqRef = useRef(0)
+  useEffect(() => {
+    return () => {
+      splitSeqRef.current += 1
+    }
+  }, [])
+
   const startSplit = async () => {
+    const seq = ++splitSeqRef.current
     setExpanded(true)
     setSplit({ status: 'loading' })
     const result = await requestTaskSplit({
       title: task.title,
       description: task.description,
     })
-    setSplit(
-      result.ok
+    if (splitSeqRef.current !== seq) return
+    const latest = await getTask(task.id)
+    if (splitSeqRef.current !== seq) return
+    if (!latest || latest.deletedAt !== null) {
+      setSplit({ status: 'idle' })
+      return
+    }
+    setSplit((current) => {
+      if (current.status !== 'loading') return current
+      return result.ok
         ? {
             status: 'editing',
             drafts: draftsFromSplit(result.subtasks),
@@ -234,8 +250,8 @@ function TaskRow({
             status: 'editing',
             drafts: [],
             failureMessage: splitFailureMessage(result.reason, false),
-          },
-    )
+          }
+    })
   }
 
   const confirmSplit = async (drafts: CandidateDraft[]) => {
@@ -243,6 +259,7 @@ function TaskRow({
     onError(null)
     try {
       await addChildTasks(task.id, draftsToTaskInputs(drafts))
+      splitSeqRef.current += 1
       setSplit({ status: 'idle' })
     } catch (error) {
       onError(toUserMessage(error))
@@ -392,7 +409,11 @@ function TaskRow({
                 type="button"
                 className="ui-button today-small-button"
                 aria-label={`「${task.title}」を削除`}
-                onClick={() => onDelete(task)}
+                onClick={() => {
+                  splitSeqRef.current += 1
+                  setSplit({ status: 'idle' })
+                  onDelete(task)
+                }}
               >
                 削除
               </button>
@@ -520,7 +541,10 @@ function TaskRow({
                 confirmLabel="小タスクとして追加"
                 onChange={(drafts) => setSplit({ ...split, drafts })}
                 onConfirm={() => void confirmSplit(split.drafts)}
-                onCancel={() => setSplit({ status: 'idle' })}
+                onCancel={() => {
+                  splitSeqRef.current += 1
+                  setSplit({ status: 'idle' })
+                }}
               />
             </div>
           )}
@@ -669,28 +693,32 @@ export default function TodayPage() {
     : null
 
   /**
-   * 完了（completed が true）または再開を保存する。褒め言葉を出す節目を越えたときは true を返す。
-   * 誤操作で完了を取り消したあとの再完了でも節目を越えれば true を返し、
-   * 連打による過剰生成の抑止は generatePraiseForCompletedTask 側のクールダウンで行う。
+   * 完了（completed が true）または再開を保存する。
+   * 褒め言葉を出す節目を越えたときは確定した completedAt を返し、それ以外は null を返す。
    */
-  const saveToggle = async (task: Task, completed: boolean) => {
+  const saveToggle = async (
+    task: Task,
+    completed: boolean,
+  ): Promise<string | null> => {
     if (!completed) {
       await reopenTask(task.id)
-      return false
+      return null
     }
     const result = await completeTask(task.id)
-    if (!result.changed) return false
+    if (!result.changed || result.task.completedAt === null) return null
     const todayRows = selectTodayRows(await listTasks(), todayLocalDate())
     const targets = todayProgressTasks(todayRows)
-    if (!targets.some((item) => item.id === task.id)) return false
+    if (!targets.some((item) => item.id === task.id)) return null
     const completedNow = targets.filter(
       (item) => item.completedAt !== null,
     ).length
     return isPraiseMilestone(completedNow - 1, completedNow, targets.length)
+      ? result.task.completedAt
+      : null
   }
 
   /** 褒め言葉を生成（API が使えなければ固定リスト）して保存し、表示の待ち行列に加える */
-  const showPraise = async (task: Task) => {
+  const showPraise = async (task: Task, expectedCompletedAt: string) => {
     try {
       const parentTitle =
         task.parentId === null
@@ -698,14 +726,19 @@ export default function TodayPage() {
           : ((await getTask(task.parentId))?.title ?? null)
       const record = await generatePraiseForCompletedTask({
         taskId: task.id,
+        expectedCompletedAt,
         parentTitle,
       })
       if (record) {
-        setPraiseQueue((queue) =>
-          queue.some((item) => item.id === record.id)
-            ? queue.map((item) => (item.id === record.id ? record : item))
-            : [...queue, record],
-        )
+        // 表示中（先頭）のモーダルは後から届いた別メッセージで差し替えず、未表示の古い待ち行列のみ整理する
+        setPraiseQueue((queue) => [
+          ...queue.filter(
+            (item, index) =>
+              item.id !== record.id &&
+              (index === 0 || item.taskId !== record.taskId),
+          ),
+          record,
+        ])
       }
     } catch (error) {
       setActionError(toUserMessage(error))
@@ -716,8 +749,8 @@ export default function TodayPage() {
     void runExclusive(TODAY_TOGGLE_LOCK, async () => {
       setActionError(null)
       try {
-        const isMilestone = await saveToggle(task, completed)
-        if (isMilestone) void showPraise(task)
+        const completedAt = await saveToggle(task, completed)
+        if (completedAt !== null) void showPraise(task, completedAt)
       } catch (error) {
         setActionError(toUserMessage(error))
       }
@@ -787,6 +820,10 @@ export default function TodayPage() {
     try {
       await ratePraiseRecord(targetId, rating)
     } catch (error) {
+      // 再生成や削除ですでに置き換えられた古いメッセージ ID への評価は無視して誤登録を防ぐ
+      if (error instanceof DataOperationError && error.code === 'not_found') {
+        return
+      }
       setActionError(toUserMessage(error))
     }
   }

@@ -1,8 +1,13 @@
 import { useState } from 'react'
 import { useAppData } from '../hooks/useAppData'
 import { useToday } from '../hooks/useToday'
-import { summarizeDayAchievement } from '../lib/achievement'
-import { localDateToDate, toLocalDate } from '../lib/dateUtils'
+import { isCompletedOnDate, summarizeDayAchievement } from '../lib/achievement'
+import {
+  formatMonthDay,
+  isoToLocalDate,
+  localDateToDate,
+  toLocalDate,
+} from '../lib/dateUtils'
 import {
   compareActiveTasks,
   isScheduledOn,
@@ -11,8 +16,8 @@ import {
 } from '../lib/taskSelectors'
 import './CalendarPage.css'
 
-// カレンダー画面。各日の達成量（予定タスクの達成と当日完了タスクの積み重ね）を
-// 健康管理アプリのような円（アクティビティリング）で穏やかに可視化する。
+// カレンダー画面。各日の達成量はマイページと同じく「実際に完了した日」を基準として
+// 健康管理アプリのような円で可視化し、あわせて予定・締切がある日の予定表示も維持する。
 
 const WEEKDAYS = ['月', '火', '水', '木', '金', '土', '日']
 const RING_RADIUS = 15
@@ -24,32 +29,34 @@ function formatDay(date: Date) {
 
 type DayRingProps = {
   day?: number
-  completed: number
-  total: number
+  completedCount: number
+  hasPlan: boolean
   ratio: number
   size?: number
 }
 
-/** 日別の達成量に応じた円（予定のみの日は淡い輪、達成が進むと円弧と塗りが満ちる） */
+/** 日別の達成量に応じた円（予定のみの日は淡い輪、達成がある日は完了数に応じて円弧と塗りが満ちる） */
 function DayAchievementRing({
   day,
-  completed,
-  total,
+  completedCount,
+  hasPlan,
   ratio,
   size = 38,
 }: DayRingProps) {
   const clamped = Math.min(Math.max(ratio, 0), 1)
   const dashOffset = RING_CIRCUMFERENCE * (1 - clamped)
   // 達成件数が多い日はリングと塗りにほんのり充実感を持たせる
-  const strokeWidth = completed >= 4 ? 3.6 : completed >= 2 ? 3.1 : 2.6
+  const strokeWidth =
+    completedCount >= 4 ? 3.6 : completedCount >= 2 ? 3.1 : 2.6
   const fillClass =
-    completed === 0
+    completedCount === 0
       ? 'calendar-ring-fill-none'
       : clamped >= 1
-        ? completed >= 3
+        ? completedCount >= 4
           ? 'calendar-ring-fill-rich'
           : 'calendar-ring-fill-full'
         : 'calendar-ring-fill-partial'
+  const showRing = hasPlan || completedCount > 0
 
   return (
     <span
@@ -57,7 +64,7 @@ function DayAchievementRing({
       style={{ width: size, height: size }}
       aria-hidden={day === undefined ? 'true' : undefined}
     >
-      {total > 0 && (
+      {showRing && (
         <svg
           className="calendar-ring-svg"
           viewBox="0 0 36 36"
@@ -70,7 +77,7 @@ function DayAchievementRing({
             r={RING_RADIUS}
             strokeWidth={2.4}
           />
-          {completed > 0 && (
+          {completedCount > 0 && (
             <circle
               className="calendar-ring-arc"
               cx="18"
@@ -136,16 +143,31 @@ export default function CalendarPage() {
         </div>
         <ul className="calendar-legend" aria-label="達成表示の凡例">
           <li>
-            <DayAchievementRing completed={0} total={2} ratio={0} size={18} />
+            <DayAchievementRing
+              completedCount={0}
+              hasPlan={true}
+              ratio={0}
+              size={18}
+            />
             予定あり
           </li>
           <li>
-            <DayAchievementRing completed={1} total={2} ratio={0.5} size={18} />
-            進行中
+            <DayAchievementRing
+              completedCount={1}
+              hasPlan={true}
+              ratio={1 / 3}
+              size={18}
+            />
+            1〜2件達成
           </li>
           <li>
-            <DayAchievementRing completed={2} total={2} ratio={1} size={18} />
-            達成
+            <DayAchievementRing
+              completedCount={3}
+              hasPlan={true}
+              ratio={1}
+              size={18}
+            />
+            3件以上達成
           </li>
         </ul>
       </header>
@@ -201,10 +223,15 @@ export default function CalendarPage() {
             const dateKey = toLocalDate(date)
             const summary = summarizeDayAchievement(tasks, dateKey)
             const isToday = dateKey === today
+            const statusParts: string[] = []
+            if (summary.completedCount > 0) {
+              statusParts.push(`達成${summary.completedCount}件`)
+            }
+            if (summary.plannedCount > 0) {
+              statusParts.push(`予定${summary.plannedCount}件`)
+            }
             const statusText =
-              summary.total === 0
-                ? '予定なし'
-                : `達成${summary.completed}/${summary.total}件`
+              statusParts.length === 0 ? '予定なし' : statusParts.join('・')
 
             return (
               <button
@@ -218,15 +245,19 @@ export default function CalendarPage() {
               >
                 <DayAchievementRing
                   day={day}
-                  completed={summary.completed}
-                  total={summary.total}
+                  completedCount={summary.completedCount}
+                  hasPlan={summary.plannedCount > 0}
                   ratio={summary.ratio}
                 />
-                {summary.total > 0 && (
+                {summary.completedCount > 0 ? (
                   <span className="calendar-day-count" aria-hidden="true">
-                    {summary.completed}/{summary.total}
+                    {summary.completedCount}件
                   </span>
-                )}
+                ) : summary.plannedCount > 0 ? (
+                  <span className="calendar-day-plan-count" aria-hidden="true">
+                    予定{summary.plannedCount}
+                  </span>
+                ) : null}
               </button>
             )
           })}
@@ -257,11 +288,22 @@ export default function CalendarPage() {
           >
             {selectedDate ? `${formatDay(selectedDate)}の記録` : '選択日の記録'}
           </h2>
-          {selectedSummary && selectedSummary.total > 0 && (
-            <span className="ui-pill calendar-summary-pill">
-              {selectedSummary.completed} / {selectedSummary.total} 件達成
-            </span>
-          )}
+          {selectedSummary &&
+            (selectedSummary.completedCount > 0 ||
+              selectedSummary.plannedCount > 0) && (
+              <div className="calendar-details-pills">
+                {selectedSummary.completedCount > 0 && (
+                  <span className="ui-pill calendar-summary-pill">
+                    達成 {selectedSummary.completedCount}件
+                  </span>
+                )}
+                {selectedSummary.plannedCount > 0 && (
+                  <span className="ui-pill">
+                    予定 {selectedSummary.plannedCount}件
+                  </span>
+                )}
+              </div>
+            )}
         </div>
         {selectedDate === null || selectedKey === null ? (
           <p className="calendar-message">
@@ -277,6 +319,7 @@ export default function CalendarPage() {
           <ul className="calendar-plans" role="list">
             {selectedTasks.map((task) => {
               const completed = task.completedAt !== null
+              const completedOnDay = isCompletedOnDate(task, selectedKey)
               const plannedOnDay = isTaskOnDate(task, selectedKey)
               const deadlineOnly =
                 plannedOnDay && !isScheduledOn(task, selectedKey)
@@ -313,10 +356,18 @@ export default function CalendarPage() {
                           締切
                         </span>
                       )}
-                      {!plannedOnDay && completed && (
+                      {completedOnDay ? (
                         <span className="ui-pill calendar-achieved-pill">
                           この日に達成
                         </span>
+                      ) : (
+                        completed &&
+                        task.completedAt && (
+                          <span className="ui-pill calendar-deadline-pill">
+                            {formatMonthDay(isoToLocalDate(task.completedAt))}
+                            に達成
+                          </span>
+                        )
                       )}
                     </div>
                     {task.description && (

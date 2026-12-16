@@ -26,21 +26,27 @@ function task(overrides: Partial<Task> & { id: string }): Task {
 }
 
 describe('summarizeDayAchievement（カレンダーの日別達成量）', () => {
-  test('予定タスクの達成率と、予定外の当日完了タスクの両方を集計する', () => {
+  test('達成数は実際の完了日を基準としてマイページと一致させ、予定タスクの表示も維持する', () => {
     const tasks = [
       task({
-        id: 'planned-done',
+        id: 'multiday-done-on-10',
         scheduledStartDate: '2026-12-10',
-        scheduledEndDate: '2026-12-10',
+        scheduledEndDate: '2026-12-12',
         completedAt: '2026-12-10T03:00:00.000Z',
       }),
       task({
-        id: 'planned-open',
+        id: 'planned-10-done-on-12',
+        scheduledStartDate: '2026-12-10',
+        scheduledEndDate: '2026-12-10',
+        completedAt: '2026-12-12T04:00:00.000Z',
+      }),
+      task({
+        id: 'planned-10-open',
         scheduledStartDate: '2026-12-10',
         scheduledEndDate: '2026-12-10',
       }),
       task({
-        id: 'unscheduled-done-today',
+        id: 'unscheduled-done-on-10',
         completedAt: '2026-12-10T05:00:00.000Z',
       }),
       task({
@@ -49,22 +55,45 @@ describe('summarizeDayAchievement（カレンダーの日別達成量）', () =>
         deletedAt: '2026-12-10T07:00:00.000Z',
       }),
     ]
-    const day = summarizeDayAchievement(tasks, '2026-12-10')
-    expect(day.completed).toBe(2)
-    expect(day.total).toBe(3)
-    expect(day.ratio).toBeCloseTo(2 / 3, 5)
-    expect(day.tasks.map((t) => t.id)).toEqual([
-      'planned-done',
-      'planned-open',
-      'unscheduled-done-today',
+
+    // 12/10: 予定は3件すべて表示し、達成数は実際に12/10に完了した2件のみ（12/12完了分は含めない）
+    const dec10 = summarizeDayAchievement(tasks, '2026-12-10')
+    expect(dec10.plannedCount).toBe(3)
+    expect(dec10.completedCount).toBe(2)
+    expect(dec10.tasks.map((t) => t.id)).toEqual([
+      'multiday-done-on-10',
+      'planned-10-done-on-12',
+      'planned-10-open',
+      'unscheduled-done-on-10',
     ])
+
+    // 12/11: 期間予定（12/10〜12/12）の表示は維持するが、12/11当日の完了は0件
+    const dec11 = summarizeDayAchievement(tasks, '2026-12-11')
+    expect(dec11.plannedCount).toBe(1)
+    expect(dec11.completedCount).toBe(0)
+    expect(dec11.tasks.map((t) => t.id)).toEqual(['multiday-done-on-10'])
+
+    // 12/12: 期間予定1件＋12/10予定で12/12に完了した1件が表示され、達成数は1件
+    const dec12 = summarizeDayAchievement(tasks, '2026-12-12')
+    expect(dec12.plannedCount).toBe(1)
+    expect(dec12.completedCount).toBe(1)
+    expect(dec12.tasks.map((t) => t.id)).toEqual([
+      'multiday-done-on-10',
+      'planned-10-done-on-12',
+    ])
+
+    // マイページの月別集計と日ごとの達成数が完全に一致する
+    const monthly = summarizeMonthlyAchievements(tasks, 2026, 11, '2026-12-16')
+    expect(monthly.days[9].completedCount).toBe(dec10.completedCount)
+    expect(monthly.days[10].completedCount).toBe(dec11.completedCount)
+    expect(monthly.days[11].completedCount).toBe(dec12.completedCount)
   })
 
   test('予定も達成もない日は 0 件・比率 0', () => {
     expect(summarizeDayAchievement([], '2026-12-10')).toEqual({
       tasks: [],
-      completed: 0,
-      total: 0,
+      plannedCount: 0,
+      completedCount: 0,
       ratio: 0,
     })
   })
