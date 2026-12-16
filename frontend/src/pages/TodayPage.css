@@ -1,128 +1,152 @@
-/* 今日のタスク画面（TodayPage）専用のスタイル。クラス名は today- で始める。 */
+/* 今日のタスク画面（TodayPage）専用のスタイル。クラス名は today- で始める。
+   行は枠で囲まず区切り線で並べ、操作は行を開いたときだけ出す。 */
 
 .today-page {
   overflow-wrap: anywhere;
 }
 
-.today-progress-card {
-  padding: 14px 18px;
-}
-
-.today-progress-meta {
+/* 進み具合（見出しのすぐ下の細い帯） */
+.today-progress {
   display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 8px;
-  margin-bottom: 8px;
-}
-
-.today-progress-label {
-  font-size: 0.88rem;
-  font-weight: 600;
-  color: var(--ui-muted);
-}
-
-.today-progress-text {
-  font-size: 0.95rem;
-  font-weight: 700;
-  color: var(--text);
+  align-items: center;
+  gap: 14px;
+  margin: -6px 0 20px;
 }
 
 .today-progress-track {
-  height: 10px;
-  background: var(--ui-ring-track);
-  border-radius: 999px;
+  flex: 1;
+  height: 8px;
   overflow: hidden;
+  border-radius: 999px;
+  background: var(--ui-ring-track);
 }
 
 .today-progress-fill {
   height: 100%;
-  background: linear-gradient(90deg, var(--ui-avatar), var(--ui-success));
   border-radius: 999px;
-  transition: width 0.3s ease;
+  background: linear-gradient(90deg, var(--ui-avatar), var(--ui-success));
+  transition: width 0.35s ease;
+}
+
+.today-progress-text {
+  flex: none;
+  margin: 0;
+  color: var(--ui-muted);
+  font-size: 0.86rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.today-progress-text strong {
+  color: var(--text);
+  font-size: 1.05rem;
+}
+
+.today-progress.is-done .today-progress-text {
+  color: var(--ui-success);
+  font-weight: 700;
 }
 
 .today-empty {
-  margin-top: 20px;
+  display: grid;
+  justify-items: start;
+  gap: 14px;
+  padding: 28px 0;
   color: var(--ui-muted);
-  font-size: 0.92rem;
 }
 
+.today-empty p {
+  margin: 0;
+}
+
+/* 一覧 */
 .today-list {
-  display: grid;
-  gap: 12px;
-  margin: 20px 0 0;
+  margin: 0;
   padding: 0;
+  border-top: 1px solid var(--ui-divider);
   list-style: none;
 }
 
 .today-row {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-  transition: background-color 0.15s ease;
+  padding: 4px 0;
+  border-bottom: 1px solid var(--ui-divider);
 }
 
-.today-row-completed {
-  background: #fafcfd;
-}
-
-.today-row-main {
+.today-row-main,
+.today-subtask {
   display: flex;
-  flex-wrap: wrap;
   align-items: flex-start;
-  gap: 10px 12px;
+  gap: 2px;
 }
 
-.today-checkbox-hit {
+/* チェックボックスは見た目より広い範囲で押せるようにする */
+.today-check-hit {
   display: grid;
+  flex: none;
   place-content: center;
-  width: 38px;
-  height: 38px;
-  margin: -6px;
+  width: 44px;
+  height: 48px;
   cursor: pointer;
-  flex-shrink: 0;
 }
 
-.today-checkbox-hit:hover .today-checkbox {
-  background: var(--ui-fill);
-  border-color: var(--ui-line);
+.today-check-hit-sm {
+  height: 40px;
 }
 
 .today-checkbox {
   appearance: none;
+  display: grid;
+  place-content: center;
   width: 22px;
   height: 22px;
   margin: 0;
   border: 2px solid var(--ui-line);
-  border-radius: 6px;
+  border-radius: 7px;
   background: var(--surface);
   cursor: pointer;
-  flex-shrink: 0;
-  display: grid;
-  place-content: center;
   transition:
     background-color 0.15s ease,
     border-color 0.15s ease;
 }
 
+.today-check-hit-sm .today-checkbox {
+  width: 19px;
+  height: 19px;
+  border-radius: 6px;
+}
+
+@media (hover: hover) {
+  .today-check-hit:hover .today-checkbox:not(:checked) {
+    background: var(--ui-fill);
+  }
+}
+
 .today-checkbox::after {
-  content: '✓';
-  color: #ffffff;
-  font-size: 14px;
-  font-weight: 700;
-  line-height: 1;
+  content: '';
+  width: 6px;
+  height: 11px;
+  margin-top: -2px;
+  border: solid #fff;
+  border-width: 0 2.5px 2.5px 0;
   opacity: 0;
+  transform: rotate(45deg) scale(0.6);
+  transition:
+    opacity 0.15s ease,
+    transform 0.2s ease;
+}
+
+.today-check-hit-sm .today-checkbox::after {
+  width: 5px;
+  height: 9px;
 }
 
 .today-checkbox:checked {
-  background: var(--ui-success);
   border-color: var(--ui-success);
+  background: var(--ui-success);
 }
 
 .today-checkbox:checked::after {
   opacity: 1;
+  transform: rotate(45deg) scale(1);
 }
 
 .today-checkbox:focus-visible {
@@ -130,192 +154,116 @@
   outline-offset: 2px;
 }
 
-.today-expand-button {
-  color: var(--ui-muted);
-  border-color: var(--border);
-  background: var(--ui-panel);
+/* 行そのものが詳細の開閉ボタン */
+.today-row-toggle {
+  appearance: none;
+  display: flex;
+  flex: 1;
+  align-items: flex-start;
+  gap: 10px;
+  min-width: 0;
+  min-height: 48px;
+  padding: 11px 10px 11px 4px;
+  border: 0;
+  border-radius: 10px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
 }
 
-.today-expand-button[aria-expanded='true'] {
-  color: var(--ui-line);
-  border-color: var(--ui-border);
-  background: var(--ui-fill);
+@media (hover: hover) {
+  .today-row-toggle:hover {
+    background: var(--ui-panel);
+  }
 }
 
-.today-parent-inline {
-  display: block;
-  margin-top: 2px;
+.today-row-toggle:focus-visible {
+  outline: 2px solid var(--ui-line);
+  outline-offset: -2px;
+}
+
+.today-row-toggle .ui-chevron {
+  margin-top: 3px;
+}
+
+.today-row-text {
+  display: grid;
+  flex: 1;
+  gap: 1px;
+  min-width: 0;
+}
+
+.today-row-parent {
   color: var(--ui-muted);
   font-size: 0.78rem;
 }
 
-.today-subtask-pill-done {
-  background: var(--ui-success-fill);
-  border-color: color-mix(in srgb, var(--ui-success) 40%, #ffffff);
-  color: var(--ui-success);
-}
-
-.today-title-block {
-  flex: 1 1 180px;
-  min-width: 0;
-}
-
 .today-title {
-  display: block;
   font-size: 1.02rem;
   font-weight: 600;
 }
 
-.today-title.completed {
-  text-decoration: line-through;
-  color: var(--ui-muted);
-  font-weight: 500;
+.today-star {
+  display: inline-flex;
+  margin-right: 5px;
+  color: var(--ui-priority);
+  vertical-align: -0.12em;
 }
 
-.today-description-preview {
-  margin: 2px 0 0;
+.today-row-meta,
+.today-row-count {
   color: var(--ui-muted);
-  font-size: 0.83rem;
+  font-size: 0.82rem;
+}
+
+.today-row-count {
+  flex: none;
+  padding-top: 2px;
+  font-variant-numeric: tabular-nums;
+}
+
+.today-row-description {
   display: -webkit-box;
+  overflow: hidden;
+  color: var(--ui-muted);
+  font-size: 0.84rem;
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 1;
   line-clamp: 1;
-  overflow: hidden;
 }
 
-.today-description-full {
-  flex-basis: 100%;
-  margin: 0;
-  padding: 8px 12px;
-  border-radius: 8px;
-  background: var(--ui-panel);
-  color: var(--text);
-  font-size: 0.86rem;
-  line-height: 1.55;
-  white-space: pre-wrap;
-}
-
-.today-badges {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 6px;
-}
-
-.today-edit-form {
-  display: grid;
-  flex: 1 1 260px;
-  min-width: 0;
-  gap: 8px;
-}
-
-.today-edit-input {
-  width: 100%;
-}
-
-.today-edit-description {
-  width: 100%;
-  resize: vertical;
-  font-size: 0.85rem;
-  line-height: 1.45;
-}
-
-.today-actions {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  min-width: 0;
-  gap: 6px;
-}
-
-.today-small-button {
-  padding: 4px 10px;
-  font-size: 0.8rem;
-}
-
-.today-row-actions {
-  margin-left: auto;
-  flex-shrink: 0;
-}
-
-.today-detail {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 12px 16px;
-  padding-top: 12px;
-  padding-left: 30px;
-  border-top: 1px solid var(--border);
+.today-row.is-completed .today-title,
+.today-subtask.is-completed .today-subtask-title {
   color: var(--ui-muted);
-  font-size: 0.86rem;
+  font-weight: 500;
+  text-decoration: line-through;
 }
 
-.today-detail-manage {
-  flex-basis: 100%;
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px;
-  padding-top: 4px;
+.today-row.is-completed .today-star {
+  color: var(--ui-muted);
 }
 
-.today-deadline {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-}
-
-.today-deadline-input {
-  width: 162px;
-}
-
+/* 小タスク（親の下に字下げして並べる） */
 .today-subtasks {
-  display: grid;
-  gap: 6px;
-  margin: 2px 0 0;
-  padding: 0 0 0 28px;
+  margin: -4px 0 6px;
+  padding: 0 0 0 42px;
   list-style: none;
 }
 
-.today-subtask {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: flex-start;
-  gap: 8px 10px;
-  border: 1px solid var(--border);
-  border-radius: 9px;
-  background: var(--ui-panel);
-  padding: 8px 12px;
-  transition: background-color 0.14s ease;
-}
-
-.today-subtask-done {
-  background: #f9fbfc;
-}
-
-.today-subtask-checkbox {
-  width: 19px;
-  height: 19px;
-  border-radius: 5px;
-}
-
 .today-subtask-body {
-  flex: 1 1 160px;
+  display: grid;
+  flex: 1;
   min-width: 0;
+  padding: 8px 4px;
 }
 
-.today-subtask .today-title {
-  color: var(--text);
-  font-size: 0.92rem;
-  font-weight: 500;
-}
-
-.today-subtask .today-title.completed {
-  color: var(--ui-muted);
+.today-subtask-title {
+  font-size: 0.95rem;
 }
 
 .today-subtask-description {
-  margin: 2px 0 0;
   color: var(--ui-muted);
   font-size: 0.8rem;
   line-height: 1.45;
@@ -323,60 +271,107 @@
 }
 
 .today-subtask-actions {
-  margin-left: auto;
+  display: flex;
+  flex: none;
 }
 
-.today-add-form {
-  flex-basis: 100%;
-  padding: 10px 12px;
-  border-radius: 10px;
+/* 開いたときの詳細 */
+.today-detail {
+  display: grid;
+  gap: 14px;
+  margin: 2px 0 12px 46px;
+  padding: 14px 16px;
+  border-radius: 12px;
   background: var(--ui-panel);
 }
 
-.today-parent {
-  flex-basis: 100%;
-  color: var(--text);
-  font-weight: 600;
+.today-detail-description {
+  margin: 0;
+  font-size: 0.9rem;
+  white-space: pre-wrap;
 }
 
-.today-split {
-  flex-basis: 100%;
+.today-fields {
+  display: grid;
+  gap: 10px;
 }
 
-.today-error {
-  margin: 12px 0 0;
-  color: var(--ui-danger);
-  font-size: 0.88rem;
-  font-weight: 600;
+.today-field {
+  display: grid;
+  grid-template-columns: 4em minmax(0, 1fr);
+  align-items: center;
+  gap: 8px;
+}
+
+.today-field-label {
+  color: var(--ui-muted);
+  font-size: 0.84rem;
+}
+
+.today-field-control {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  color: var(--ui-muted);
+}
+
+.today-field .ui-segmented {
+  justify-self: start;
+}
+
+.today-date-input {
+  width: 10.5em;
+  padding-block: 5px;
+}
+
+.today-detail-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px 4px;
+  margin: 0 -10px;
+}
+
+.today-delete {
+  margin-left: auto;
+}
+
+.today-edit-form {
+  display: grid;
+  flex: 1 1 auto;
+  gap: 8px;
+  min-width: 0;
+  padding: 6px 0 10px;
+}
+
+.today-add-form {
+  padding: 0;
 }
 
 /* 褒めモーダルの中身（評価を選ぶとそのまま閉じる） */
 .today-praise-message {
   margin: 0;
-  font-size: 1.05rem;
-  line-height: 1.75;
   color: var(--text);
+  font-size: 1.08rem;
+  line-height: 1.8;
 }
 
 .today-praise-prompt {
-  margin: 20px 0 10px;
-  font-size: 0.88rem;
-  font-weight: 600;
+  margin: 22px 0 10px;
   color: var(--ui-muted);
+  font-size: 0.86rem;
+  font-weight: 600;
 }
 
 .today-praise-rating {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 10px;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
 }
 
 .today-praise-rating-button {
-  flex: 1 1 90px;
   border-radius: 999px;
-  padding: 8px 16px;
-  font-weight: 600;
-  text-align: center;
 }
 
 .today-praise-caption {
@@ -385,81 +380,28 @@
   font-size: 0.78rem;
 }
 
-/* 優先度セグメント */
-.today-priority {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-}
-
-.today-priority-seg {
-  display: inline-flex;
-}
-
-.today-priority-button {
-  border: 1.5px solid var(--ui-border);
-  background: var(--surface);
-  color: var(--ui-line);
-  padding: 4px 11px;
-  font: inherit;
-  font-size: 0.82rem;
-  cursor: pointer;
-  margin-left: -1.5px;
-}
-
-.today-priority-button:first-child {
-  margin-left: 0;
-  border-radius: 8px 0 0 8px;
-}
-
-.today-priority-button:last-child {
-  border-radius: 0 8px 8px 0;
-}
-
-.today-priority-button.selected {
-  position: relative;
-  z-index: 1;
-}
-
-.today-priority-highest.selected {
-  background: #c85a17;
-  border-color: #c85a17;
-  color: #fff;
-  font-weight: 700;
-}
-
-.today-priority-normal.selected {
-  background: var(--ui-line);
-  border-color: var(--ui-line);
-  color: #fff;
-  font-weight: 700;
-}
-
-.today-priority-lowest.selected {
-  background: #6f8794;
-  border-color: #6f8794;
-  color: #fff;
-  font-weight: 700;
-}
-
-.today-priority-pill-hi {
-  background: #fff4eb;
-  border-color: #e08a52;
-  color: #b54d0e;
-}
-
-.today-priority-pill-lo {
-  background: #eef2f5;
-  border-color: #9cb0bc;
-  color: #4f6571;
-}
-
-@media (max-width: 720px) {
+@media (max-width: 599.98px) {
   .today-detail {
-    padding-left: 8px;
+    margin-left: 0;
+    padding: 14px;
   }
 
   .today-subtasks {
-    padding-left: 12px;
+    padding-left: 30px;
+  }
+
+  .today-field {
+    grid-template-columns: 1fr;
+    gap: 4px;
+  }
+
+  .today-date-input {
+    width: 100%;
+  }
+
+  /* 開始日〜終了日は横に並べて、範囲であることを形で示す */
+  .today-field-control {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
   }
 }

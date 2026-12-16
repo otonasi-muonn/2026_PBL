@@ -1,5 +1,7 @@
 import type { ChangeEvent } from 'react'
 import { useEffect, useState } from 'react'
+import Avatar from '../components/Avatar'
+import Icon from '../components/Icon'
 import { useAppData } from '../hooks/useAppData'
 import { useToday } from '../hooks/useToday'
 import {
@@ -31,15 +33,15 @@ import type { UserProfile } from '../lib/userProfile'
 import {
   imageFileToAvatarDataUrl,
   PRESET_AVATAR_OPTIONS,
-  resolveAvatarDisplay,
   saveUserProfile,
   USER_NAME_MAX_LENGTH,
 } from '../lib/userProfile'
 import type { PraiseRating, PraiseTone } from '../types/praise'
+import type { Page } from '../types'
 import './MyPage.css'
 
-// マイページ。褒め言葉の口調設定と振り返り、週・月別の達成量の積み重ね、
-// 完了したタスク一覧、研究用データの書き出しを表示する。
+// マイページ。プロフィール、週・月別の積み重ね、最近完了したタスク、褒め言葉の口調と振り返り、
+// 研究への参加（アンケートへの導線・研究用データの書き出し）、この端末のデータの管理を表示する。
 
 const RECENT_PRAISE_LIMIT = 5
 const HISTORY_LIMIT = 10
@@ -79,7 +81,11 @@ function barHeightPercent(completedCount: number, scaleMax: number): number {
   return Math.max(18, Math.round((completedCount / scaleMax) * 100))
 }
 
-export default function MyPage() {
+type MyPageProps = {
+  onNavigate: (page: Page) => void
+}
+
+export default function MyPage({ onNavigate }: MyPageProps) {
   const {
     status,
     tasks,
@@ -137,7 +143,9 @@ export default function MyPage() {
   )
   const activeSummary = period === 'week' ? weeklySummary : monthlySummary
   const chartScaleMax = Math.max(activeSummary.maxCount, 3)
-  const currentAvatar = resolveAvatarDisplay(profileDraft ?? userProfile)
+  const selectedTone = PRAISE_TONE_OPTIONS.find(
+    (option) => option.value === praiseTone,
+  )
   const draftInitial =
     [...(profileDraft?.name ?? userProfile.name).trim()][0] ?? 'サ'
 
@@ -243,68 +251,47 @@ export default function MyPage() {
 
   return (
     <main className="page my-page">
-      <header className="page-header">
-        <h1>マイページ</h1>
-        <p className="page-lead">
-          これまでの積み重ねの振り返りや、プロフィール・褒め言葉の口調の設定ができます。
-        </p>
-      </header>
+      <h1 className="ui-visually-hidden">マイページ</h1>
 
       {actionError && (
-        <p className="my-page-error" role="alert">
+        <p className="ui-error" role="alert">
           {actionError}
         </p>
       )}
       {status === 'error' && (
-        <p className="my-page-error" role="alert">
+        <p className="ui-error" role="alert">
           {errorMessage}
         </p>
       )}
 
-      <section
-        className="ui-box my-page-section my-page-profile-section"
-        aria-labelledby="my-page-profile-heading"
-      >
+      <section aria-label="プロフィール">
         {profileDraft === null ? (
-          <div className="my-page-profile-bar">
-            <div className="my-page-profile-summary">
-              <span className="my-page-avatar" aria-hidden="true">
-                {currentAvatar.kind === 'image' ? (
-                  <img
-                    src={currentAvatar.src}
-                    alt=""
-                    className="my-page-avatar-img"
-                  />
-                ) : (
-                  currentAvatar.text
-                )}
-              </span>
-              <div className="my-page-profile-meta">
-                <h2
-                  id="my-page-profile-heading"
-                  className="my-page-profile-name"
-                >
-                  {userProfile.name}
-                </h2>
-                {profileSaved && (
-                  <span className="my-page-profile-saved" aria-live="polite">
-                    プロフィールを更新しました
-                  </span>
-                )}
-              </div>
-            </div>
+          <>
             <button
               type="button"
-              className="ui-button"
+              className="my-page-profile-button"
               onClick={() => {
                 setActionError(null)
                 setProfileSaved(false)
                 setProfileDraft(userProfile)
               }}
             >
-              プロフィールを変更
+              <Avatar profile={userProfile} className="my-page-avatar" />
+              <span className="my-page-profile-name">{userProfile.name}</span>
+              <span className="my-page-profile-edit">
+                <Icon name="edit" />
+                <span>
+                  <span className="ui-visually-hidden">プロフィールを</span>
+                  編集
+                </span>
+              </span>
             </button>
-          </div>
+            {profileSaved && (
+              <p className="my-page-profile-saved" aria-live="polite">
+                プロフィールを更新しました
+              </p>
+            )}
+          </>
         ) : (
           <form
             className="my-page-profile-form"
@@ -312,32 +299,19 @@ export default function MyPage() {
               event.preventDefault()
               void submitProfile()
             }}
+            onKeyDown={(event) => {
+              if (event.key === 'Escape' && !savingProfile) {
+                setProfileDraft(null)
+              }
+            }}
           >
             <div className="my-page-profile-form-header">
-              <span
-                className="my-page-avatar my-page-avatar-lg"
-                aria-hidden="true"
-              >
-                {currentAvatar.kind === 'image' ? (
-                  <img
-                    src={currentAvatar.src}
-                    alt=""
-                    className="my-page-avatar-img"
-                  />
-                ) : (
-                  currentAvatar.text
-                )}
-              </span>
-              <label className="my-page-profile-field">
-                <span
-                  id="my-page-profile-heading"
-                  className="my-page-profile-label"
-                >
-                  ユーザー名
-                </span>
+              <Avatar profile={profileDraft} className="my-page-avatar" />
+              <label className="my-page-field">
+                <span className="my-page-field-label">ユーザー名</span>
                 <input
                   type="text"
-                  className="ui-input my-page-profile-input"
+                  className="ui-input"
                   value={profileDraft.name}
                   maxLength={USER_NAME_MAX_LENGTH}
                   placeholder="表示する名前を入力"
@@ -352,14 +326,14 @@ export default function MyPage() {
               </label>
             </div>
 
-            <div className="my-page-avatar-picker">
-              <span className="my-page-profile-label">
-                プロフィールアイコン
+            <div className="my-page-field">
+              <span className="my-page-field-label" id="my-page-icon-label">
+                アイコン
               </span>
               <div
                 className="my-page-avatar-options"
                 role="group"
-                aria-label="プロフィールアイコンの選択"
+                aria-labelledby="my-page-icon-label"
               >
                 {PRESET_AVATAR_OPTIONS.map((option) => {
                   const selected = profileDraft.icon === option.id
@@ -367,31 +341,31 @@ export default function MyPage() {
                     <button
                       key={option.id}
                       type="button"
-                      className="ui-button my-page-avatar-choice"
+                      className="my-page-avatar-choice"
                       aria-pressed={selected}
-                      aria-label={`アイコン: ${option.label}`}
+                      aria-label={option.label}
                       title={option.label}
                       onClick={() =>
                         setProfileDraft({ ...profileDraft, icon: option.id })
                       }
                     >
-                      <span
-                        className="my-page-avatar-choice-icon"
-                        aria-hidden="true"
-                      >
+                      <span aria-hidden="true">
                         {option.id === 'initial' ? draftInitial : option.symbol}
-                      </span>
-                      <span className="my-page-avatar-choice-text">
-                        {option.label}
                       </span>
                     </button>
                   )
                 })}
-                <label className="ui-button my-page-avatar-upload">
+                <label
+                  className={
+                    profileDraft.icon.startsWith('data:image/')
+                      ? 'my-page-avatar-upload is-selected'
+                      : 'my-page-avatar-upload'
+                  }
+                >
                   <input
                     type="file"
                     accept="image/*"
-                    className="my-page-file-input"
+                    className="ui-visually-hidden"
                     onChange={(event) => void handleAvatarFileChange(event)}
                   />
                   画像を選ぶ
@@ -399,7 +373,7 @@ export default function MyPage() {
               </div>
             </div>
 
-            <div className="my-page-actions">
+            <div className="ui-actions">
               <button
                 type="submit"
                 className="ui-button ui-button-strong"
@@ -409,7 +383,7 @@ export default function MyPage() {
               </button>
               <button
                 type="button"
-                className="ui-button"
+                className="ui-text-button"
                 disabled={savingProfile}
                 onClick={() => setProfileDraft(null)}
               >
@@ -420,34 +394,25 @@ export default function MyPage() {
         )}
       </section>
 
-      <section
-        className="ui-box my-page-section"
-        aria-labelledby="my-page-stats-heading"
-      >
-        <div className="my-page-stats-header">
-          <h2 id="my-page-stats-heading" className="my-page-heading">
-            積み重ねの記録
+      <section className="ui-section" aria-labelledby="my-page-stats-heading">
+        <div className="my-page-section-header">
+          <h2 id="my-page-stats-heading" className="ui-section-title">
+            積み重ね
           </h2>
-          <div
-            className="my-page-period-switch"
-            role="group"
-            aria-label="集計期間の切り替え"
-          >
+          <div className="ui-segmented" role="group" aria-label="集計する期間">
             <button
               type="button"
-              className="ui-button my-page-period-button"
               aria-pressed={period === 'week'}
               onClick={() => setPeriod('week')}
             >
-              週（直近7日）
+              直近7日
             </button>
             <button
               type="button"
-              className="ui-button my-page-period-button"
               aria-pressed={period === 'month'}
               onClick={() => setPeriod('month')}
             >
-              月別
+              月ごと
             </button>
           </div>
         </div>
@@ -456,54 +421,55 @@ export default function MyPage() {
           <div className="my-page-month-nav">
             <button
               type="button"
-              className="ui-button my-page-month-btn"
+              className="ui-icon-button"
+              aria-label="前の月"
+              title="前の月"
               onClick={() =>
                 setStatsMonth(
                   (cur) => new Date(cur.getFullYear(), cur.getMonth() - 1, 1),
                 )
               }
             >
-              前の月
+              <Icon name="chevronLeft" />
             </button>
             <span className="my-page-month-title" aria-live="polite">
               {statsMonth.getFullYear()}年{statsMonth.getMonth() + 1}月
             </span>
             <button
               type="button"
-              className="ui-button my-page-month-btn"
+              className="ui-icon-button"
+              aria-label="次の月"
+              title="次の月"
               onClick={() =>
                 setStatsMonth(
                   (cur) => new Date(cur.getFullYear(), cur.getMonth() + 1, 1),
                 )
               }
             >
-              次の月
+              <Icon name="chevronRight" />
             </button>
           </div>
         )}
 
-        <div className="my-page-stats-cards">
-          <div className="my-page-stat-card">
-            <span className="my-page-stat-label">完了できたタスク</span>
-            <strong className="my-page-stat-value">
-              {activeSummary.totalCompleted}
-              <span className="my-page-stat-unit">件</span>
-            </strong>
+        <dl className="my-page-stats">
+          <div className="my-page-stat">
+            <dt>完了できたタスク</dt>
+            <dd>
+              <strong>{activeSummary.totalCompleted}</strong>件
+            </dd>
           </div>
-          <div className="my-page-stat-card">
-            <span className="my-page-stat-label">取り組めた日</span>
-            <strong className="my-page-stat-value">
-              {activeSummary.activeDays}
-              <span className="my-page-stat-unit">日</span>
-            </strong>
+          <div className="my-page-stat">
+            <dt>取り組めた日</dt>
+            <dd>
+              <strong>{activeSummary.activeDays}</strong>日
+            </dd>
           </div>
-        </div>
+        </dl>
 
         {period === 'week' ? (
           <ul
             className="my-page-week-chart"
-            role="list"
-            aria-label="直近7日間の日別達成数"
+            aria-label="直近7日間の日別の完了数"
           >
             {weeklySummary.days.map((point) => {
               const heightPercent = barHeightPercent(
@@ -520,8 +486,9 @@ export default function MyPage() {
                       ? 'my-page-week-bar-col today'
                       : 'my-page-week-bar-col'
                   }
+                  aria-label={`${point.label} ${point.completedCount}件完了`}
                 >
-                  <span className="my-page-bar-count">
+                  <span className="my-page-bar-count" aria-hidden="true">
                     {point.completedCount > 0 ? `${point.completedCount}` : ''}
                   </span>
                   <div className="my-page-bar-track" aria-hidden="true">
@@ -534,7 +501,7 @@ export default function MyPage() {
                       <span className="my-page-bar-rest" />
                     )}
                   </div>
-                  <span className="my-page-bar-label">
+                  <span className="my-page-bar-label" aria-hidden="true">
                     <span>{monthDay}</span>
                     {weekday && (
                       <span className="my-page-bar-weekday">{weekday}</span>
@@ -545,165 +512,75 @@ export default function MyPage() {
             })}
           </ul>
         ) : (
-          <div className="my-page-month-chart-wrap">
-            <ul
-              className="my-page-month-chart"
-              role="list"
-              aria-label={`${statsMonth.getFullYear()}年${statsMonth.getMonth() + 1}月の日別達成数`}
-            >
-              {monthlySummary.days.map((point) => {
-                const heightPercent = barHeightPercent(
-                  point.completedCount,
-                  chartScaleMax,
-                )
-                const showTick = shouldShowMonthTick(
-                  point.day,
-                  monthlySummary.days.length,
-                )
-                return (
-                  <li
-                    key={point.date}
-                    className={
-                      point.isToday
-                        ? 'my-page-month-bar-col today'
-                        : 'my-page-month-bar-col'
-                    }
-                    title={`${point.day}日: ${point.completedCount}件完了`}
-                    aria-label={`${point.day}日 ${point.completedCount}件完了`}
-                  >
-                    <div className="my-page-bar-track" aria-hidden="true">
-                      {point.completedCount > 0 ? (
-                        <div
-                          className="my-page-bar-fill"
-                          style={{ height: `${heightPercent}%` }}
-                        />
-                      ) : (
-                        <span className="my-page-bar-rest" />
-                      )}
-                    </div>
-                    <span className="my-page-month-tick" aria-hidden="true">
-                      {showTick ? point.day : ''}
-                    </span>
-                  </li>
-                )
-              })}
-            </ul>
-          </div>
+          <ul
+            className="my-page-month-chart"
+            aria-label={`${statsMonth.getFullYear()}年${statsMonth.getMonth() + 1}月の日別の完了数`}
+          >
+            {monthlySummary.days.map((point) => {
+              const heightPercent = barHeightPercent(
+                point.completedCount,
+                chartScaleMax,
+              )
+              const showTick = shouldShowMonthTick(
+                point.day,
+                monthlySummary.days.length,
+              )
+              return (
+                <li
+                  key={point.date}
+                  className={
+                    point.isToday
+                      ? 'my-page-month-bar-col today'
+                      : 'my-page-month-bar-col'
+                  }
+                  title={`${point.day}日: ${point.completedCount}件完了`}
+                  aria-label={`${point.day}日 ${point.completedCount}件完了`}
+                >
+                  <div className="my-page-bar-track" aria-hidden="true">
+                    {point.completedCount > 0 ? (
+                      <div
+                        className="my-page-bar-fill"
+                        style={{ height: `${heightPercent}%` }}
+                      />
+                    ) : (
+                      <span className="my-page-bar-rest" />
+                    )}
+                  </div>
+                  <span className="my-page-month-tick" aria-hidden="true">
+                    {showTick ? point.day : ''}
+                  </span>
+                </li>
+              )
+            })}
+          </ul>
         )}
 
-        <p className="my-page-caption my-page-stats-note">
+        <p className="ui-meta my-page-stats-note">
           {activeSummary.totalCompleted === 0
-            ? 'この期間の完了記録はまだありません。自分のペースで少しずつ積み重ねられます。'
+            ? 'この期間の完了はまだありません。自分のペースで少しずつ積み重ねられます。'
             : '親タスクも小タスクも、完了した一歩ひとつずつが記録されています。'}
         </p>
       </section>
 
-      <section
-        className="ui-box my-page-section my-page-praise"
-        aria-labelledby="my-page-praise-heading"
-      >
-        <div className="my-page-tone-box">
-          <div className="my-page-tone-header">
-            <h2 id="my-page-tone-heading" className="my-page-heading">
-              褒め言葉の口調
-            </h2>
-            <p className="my-page-caption">
-              選んだ口調は、次に届く褒め言葉から反映されます。
-            </p>
-          </div>
-          <div
-            className="my-page-tone-options"
-            role="group"
-            aria-labelledby="my-page-tone-heading"
-          >
-            {PRAISE_TONE_OPTIONS.map((option) => {
-              const selected = praiseTone === option.value
-              return (
-                <button
-                  key={option.value}
-                  type="button"
-                  className="ui-button my-page-tone-card"
-                  aria-pressed={selected}
-                  disabled={savingTone}
-                  onClick={() => void changeTone(option.value)}
-                >
-                  <span className="my-page-tone-label">{option.label}</span>
-                  <span className="my-page-tone-desc">
-                    {option.description}
-                  </span>
-                </button>
-              )
-            })}
-          </div>
-        </div>
-
-        <div className="my-page-praise-history">
-          <h2 id="my-page-praise-heading" className="my-page-heading">
-            最近の褒め言葉
-          </h2>
-          {recentPraise.length === 0 ? (
-            <p className="my-page-caption">
-              {status === 'loading'
-                ? '読み込み中…'
-                : 'まだ褒め言葉はありません。今日のタスクを進めて節目に届くと、ここに記録されていきます。'}
-            </p>
-          ) : (
-            <ul className="my-page-praise-list" role="list">
-              {recentPraise.map((record) => (
-                <li key={record.id} className="my-page-praise-item">
-                  <p className="my-page-praise-task">
-                    「{record.taskTitleSnapshot}」
-                  </p>
-                  <p className="my-page-praise-text">{record.message}</p>
-                  <div
-                    className="my-page-rating-group"
-                    role="group"
-                    aria-label={`「${record.taskTitleSnapshot}」の褒め言葉の評価`}
-                  >
-                    {PRAISE_RATING_OPTIONS.map((option) => (
-                      <button
-                        key={option.value}
-                        type="button"
-                        className="ui-button my-page-rating-button"
-                        aria-pressed={record.rating === option.value}
-                        onClick={() => void rate(record.id, option.value)}
-                      >
-                        {option.label}
-                      </button>
-                    ))}
-                  </div>
-                </li>
-              ))}
-            </ul>
-          )}
-          <p className="my-page-caption my-page-praise-note">
-            {PRAISE_RATING_CAPTION}
-          </p>
-        </div>
-      </section>
-
-      <section
-        className="ui-box my-page-section"
-        aria-labelledby="my-page-history-heading"
-      >
-        <h2 id="my-page-history-heading" className="my-page-heading">
-          今までこなせたタスク
+      <section className="ui-section" aria-labelledby="my-page-history-heading">
+        <h2 id="my-page-history-heading" className="ui-section-title">
+          最近できたこと
         </h2>
         {completedTasks.length === 0 ? (
-          <p className="my-page-caption">
+          <p className="ui-empty">
             {status === 'loading'
               ? '読み込み中…'
-              : 'まだ完了したタスクはありません。'}
+              : 'タスクを完了すると、ここに並びます。'}
           </p>
         ) : (
-          <ul className="my-page-history" role="list">
+          <ul className="ui-list">
             {completedTasks.map((task) => (
               <li key={task.id} className="my-page-history-row">
                 <span className="my-page-history-check" aria-hidden="true">
-                  ✓
+                  <Icon name="check" />
                 </span>
-                <span className="my-page-task-title">{task.title}</span>
-                <span className="ui-pill">
+                <span className="my-page-history-title">{task.title}</span>
+                <span className="my-page-history-day">
                   {completedDayLabel(task.completedAt ?? '', today)}
                 </span>
               </li>
@@ -712,91 +589,188 @@ export default function MyPage() {
         )}
       </section>
 
+      <section className="ui-section" aria-labelledby="my-page-praise-heading">
+        <h2 id="my-page-praise-heading" className="ui-section-title">
+          褒め言葉
+        </h2>
+
+        <div className="my-page-tone">
+          <span className="my-page-field-label" id="my-page-tone-label">
+            口調
+          </span>
+          <div
+            className="ui-segmented"
+            role="group"
+            aria-labelledby="my-page-tone-label"
+          >
+            {PRAISE_TONE_OPTIONS.map((option) => (
+              <button
+                key={option.value}
+                type="button"
+                aria-pressed={praiseTone === option.value}
+                disabled={savingTone}
+                onClick={() => void changeTone(option.value)}
+              >
+                {option.label}
+              </button>
+            ))}
+          </div>
+          <p className="ui-meta my-page-tone-desc">
+            {selectedTone ? `${selectedTone.description}。` : ''}
+            次に届く褒め言葉から変わります。
+          </p>
+        </div>
+
+        <h3 className="my-page-subheading">最近届いた褒め言葉</h3>
+        {recentPraise.length === 0 ? (
+          <p className="ui-empty">
+            {status === 'loading'
+              ? '読み込み中…'
+              : '今日のタスクを進めて節目に届くと、ここに残ります。'}
+          </p>
+        ) : (
+          <ul className="ui-list my-page-praise-list">
+            {recentPraise.map((record) => (
+              <li key={record.id} className="my-page-praise-item">
+                <p className="my-page-praise-text">{record.message}</p>
+                <div className="my-page-praise-footer">
+                  <span className="ui-meta">
+                    「{record.taskTitleSnapshot}」
+                  </span>
+                  <div
+                    className="ui-segmented my-page-rating"
+                    role="group"
+                    aria-label={`「${record.taskTitleSnapshot}」の褒め言葉の評価`}
+                  >
+                    {PRAISE_RATING_OPTIONS.map((option) => (
+                      <button
+                        key={option.value}
+                        type="button"
+                        aria-pressed={record.rating === option.value}
+                        onClick={() => void rate(record.id, option.value)}
+                      >
+                        {option.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              </li>
+            ))}
+          </ul>
+        )}
+        <p className="ui-meta">{PRAISE_RATING_CAPTION}</p>
+      </section>
+
       <section
-        className="ui-box my-page-section my-page-research"
+        className="ui-section my-page-research"
         aria-labelledby="my-page-research-heading"
       >
-        <h2 id="my-page-research-heading" className="my-page-heading">
-          研究用データの書き出し
+        <h2 id="my-page-research-heading" className="ui-section-title">
+          研究への参加
         </h2>
-        <p className="my-page-research-text">
-          評価実験に提出するためのデータを、JSON
-          ファイルとしてダウンロードできます。自動では送信されません。ダウンロードしたファイルは、研究の案内に従ってご自身で提出してください。
-        </p>
-        <dl className="my-page-research-facts">
-          <dt>参加者ID</dt>
-          <dd>{participantId ?? '（読み込み中）'}</dd>
-          <dt>含まれる情報</dt>
-          <dd>
-            タスクの作成・完了・再開・削除の日時と予定日・締切、親子関係、AI分割で作ったかどうか、褒め言葉への評価、日ごとの件数
-          </dd>
-          <dt>含まれない情報</dt>
-          <dd>
-            タスク名・説明・褒め言葉の本文などの自由記述（削除したタスクは、日時などの記録だけが含まれます）
-          </dd>
-        </dl>
-        <p className="my-page-caption">
-          参加者IDはランダムな値ですが、日時の記録などから個人が推測される可能性はあります。
-        </p>
-        <div className="my-page-actions">
+
+        <div className="my-page-block">
+          <h3 className="my-page-subheading">アンケート</h3>
+          <p className="my-page-text">
+            研究のためのアンケートです。回答は任意で、回答しなくてもアプリは使えます。
+          </p>
           <button
             type="button"
-            className="ui-button ui-button-strong"
-            disabled={preparingExport || status !== 'ready'}
-            onClick={() => void prepareExport()}
+            className="ui-button"
+            onClick={() => onNavigate('rses')}
           >
-            {exportPreview ? '内容を確認し直す' : '書き出す内容を確認する'}
+            アンケートに回答する
+            <Icon name="arrowRight" />
           </button>
         </div>
 
-        {exportPreview && (
-          <div className="my-page-export-preview" aria-live="polite">
-            <h3 className="my-page-subheading">書き出す内容</h3>
-            <ul className="my-page-export-summary">
-              <li>
-                タスク: {exportPreview.totals.tasks}件（うち削除済み{' '}
-                {exportPreview.totals.deletedTasks}件、AI分割{' '}
-                {exportPreview.totals.aiSplitTasks}件）
-              </li>
-              <li>
-                完了: 記録 {exportPreview.totals.completionEvents}件・再開{' '}
-                {exportPreview.totals.reopenEvents}件
-              </li>
-              <li>
-                褒め言葉: {exportPreview.totals.praiseRecords}件（評価済み{' '}
-                {exportPreview.totals.praiseRecords -
-                  exportPreview.totals.praiseRatings.unrated}
-                件）
-              </li>
-              <li>
-                出力日時:{' '}
-                {new Date(exportPreview.exportedAt).toLocaleString('ja-JP')}
-              </li>
-            </ul>
-            <details className="my-page-json-details">
-              <summary>JSON の中身を表示する</summary>
-              <pre className="my-page-json-preview">
-                {serializeResearchExport(exportPreview)}
-              </pre>
-            </details>
-            <div className="my-page-actions">
-              <button
-                type="button"
-                className="ui-button ui-button-strong"
-                onClick={download}
-              >
-                JSON ファイルをダウンロード
-              </button>
-            </div>
+        <div className="my-page-block">
+          <h3 className="my-page-subheading">研究用データの書き出し</h3>
+          <p className="my-page-text">
+            評価実験に提出するためのデータを、JSON
+            ファイルとしてダウンロードできます。自動では送信されません。ダウンロードしたファイルは、研究の案内に従ってご自身で提出してください。
+          </p>
+          <dl className="my-page-research-facts">
+            <dt>参加者ID</dt>
+            <dd>{participantId ?? '（読み込み中）'}</dd>
+            <dt>含まれる情報</dt>
+            <dd>
+              タスクの作成・完了・再開・削除の日時と予定日・締切、親子関係、AIで分けたかどうか、褒め言葉への評価、日ごとの件数
+            </dd>
+            <dt>含まれない情報</dt>
+            <dd>
+              タスク名・説明・褒め言葉の本文などの自由記述（削除したタスクは、日時などの記録だけが含まれます）
+            </dd>
+          </dl>
+          <p className="ui-meta">
+            参加者IDはランダムな値ですが、日時の記録などから個人が推測される可能性はあります。
+          </p>
+          <div className="ui-actions my-page-actions">
+            <button
+              type="button"
+              className="ui-button"
+              disabled={preparingExport || status !== 'ready'}
+              onClick={() => void prepareExport()}
+            >
+              {exportPreview ? '内容を確認し直す' : '書き出す内容を確認する'}
+            </button>
           </div>
-        )}
 
-        <h3 className="my-page-subheading">保存データの保持</h3>
-        <p className="my-page-research-text">
-          {persistence === null ? '確認中…' : PERSISTENCE_LABELS[persistence]}
-        </p>
-        {persistence === 'not_persisted' && (
-          <div className="my-page-actions">
+          {exportPreview && (
+            <div className="my-page-export-preview" aria-live="polite">
+              <h4 className="my-page-minor-heading">書き出す内容</h4>
+              <ul className="my-page-export-summary">
+                <li>
+                  タスク: {exportPreview.totals.tasks}件（うち削除済み{' '}
+                  {exportPreview.totals.deletedTasks}件、AIで分けたもの{' '}
+                  {exportPreview.totals.aiSplitTasks}件）
+                </li>
+                <li>
+                  完了: 記録 {exportPreview.totals.completionEvents}件・再開{' '}
+                  {exportPreview.totals.reopenEvents}件
+                </li>
+                <li>
+                  褒め言葉: {exportPreview.totals.praiseRecords}件（評価済み{' '}
+                  {exportPreview.totals.praiseRecords -
+                    exportPreview.totals.praiseRatings.unrated}
+                  件）
+                </li>
+                <li>
+                  出力日時:{' '}
+                  {new Date(exportPreview.exportedAt).toLocaleString('ja-JP')}
+                </li>
+              </ul>
+              <details className="my-page-json-details">
+                <summary>JSON の中身を表示する</summary>
+                <pre className="my-page-json-preview">
+                  {serializeResearchExport(exportPreview)}
+                </pre>
+              </details>
+              <div className="ui-actions">
+                <button
+                  type="button"
+                  className="ui-button ui-button-strong"
+                  onClick={download}
+                >
+                  JSON ファイルをダウンロード
+                </button>
+              </div>
+            </div>
+          )}
+        </div>
+      </section>
+
+      <section className="ui-section" aria-labelledby="my-page-device-heading">
+        <h2 id="my-page-device-heading" className="ui-section-title">
+          この端末のデータ
+        </h2>
+
+        <div className="my-page-block">
+          <h3 className="my-page-subheading">保存データの保持</h3>
+          <p className="my-page-text">
+            {persistence === null ? '確認中…' : PERSISTENCE_LABELS[persistence]}
+          </p>
+          {persistence === 'not_persisted' && (
             <button
               type="button"
               className="ui-button"
@@ -804,34 +778,40 @@ export default function MyPage() {
             >
               ブラウザに保持を依頼する
             </button>
-          </div>
-        )}
+          )}
+        </div>
 
-        <h3 className="my-page-subheading">削除したタスクの完全消去</h3>
-        <p className="my-page-research-text">
-          削除したタスクは、研究データを守るため90日間この端末に残り、その後自動で消去されます。今すぐ完全に消去することもできます（研究用データからも消えます）。
-        </p>
-        <div className="my-page-actions">
+        <div className="my-page-block">
+          <h3 className="my-page-subheading">削除したタスクの完全消去</h3>
+          <p className="my-page-text">
+            削除したタスクは、研究データを守るため90日間この端末に残り、その後自動で消去されます。今すぐ完全に消去することもできます（研究用データからも消えます）。
+          </p>
           {confirmingPurge ? (
-            <>
-              <span className="my-page-caption">
+            <div
+              className="my-page-confirm"
+              role="group"
+              aria-label="完全消去の確認"
+            >
+              <p className="my-page-confirm-text">
                 削除したタスクを完全に消去しますか？ 元に戻せません。
-              </span>
-              <button
-                type="button"
-                className="ui-button"
-                onClick={() => void purgeDeleted()}
-              >
-                消去する
-              </button>
-              <button
-                type="button"
-                className="ui-button"
-                onClick={() => setConfirmingPurge(false)}
-              >
-                キャンセル
-              </button>
-            </>
+              </p>
+              <div className="ui-actions">
+                <button
+                  type="button"
+                  className="ui-button my-page-danger-button"
+                  onClick={() => void purgeDeleted()}
+                >
+                  消去する
+                </button>
+                <button
+                  type="button"
+                  className="ui-text-button"
+                  onClick={() => setConfirmingPurge(false)}
+                >
+                  キャンセル
+                </button>
+              </div>
+            </div>
           ) : (
             <button
               type="button"
@@ -844,12 +824,12 @@ export default function MyPage() {
               削除したタスクを完全に消去する
             </button>
           )}
+          {purgeMessage && (
+            <p className="ui-meta my-page-purge-message" aria-live="polite">
+              {purgeMessage}
+            </p>
+          )}
         </div>
-        {purgeMessage && (
-          <p className="my-page-caption" aria-live="polite">
-            {purgeMessage}
-          </p>
-        )}
       </section>
     </main>
   )

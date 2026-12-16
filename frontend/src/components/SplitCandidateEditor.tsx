@@ -4,11 +4,12 @@ import {
   TASK_DESCRIPTION_MAX_LENGTH,
   TASK_TITLE_MAX_LENGTH,
 } from '../lib/taskRepository'
+import Icon from './Icon'
 import './SplitCandidateEditor.css'
 
 type SplitCandidateEditorProps = {
   drafts: CandidateDraft[]
-  /** AI 分割に失敗したときの説明。成功したときは null */
+  /** 分割に失敗したときの説明。成功したときは null */
   failureMessage: string | null
   /** 保存中はボタンを押せないようにする */
   busy: boolean
@@ -20,7 +21,7 @@ type SplitCandidateEditorProps = {
   onCancel: () => void
 }
 
-/** AI 分割の候補を編集・削除・追加してから確定する部品（確定するまで保存しない） */
+/** 小さく分けた候補を編集・削除・追加してから確定する部品（確定するまで保存しない） */
 export default function SplitCandidateEditor({
   drafts,
   failureMessage,
@@ -46,26 +47,29 @@ export default function SplitCandidateEditor({
   }
 
   return (
-    <div className="split-editor" role="group" aria-label="AI分割の候補">
+    <div className="split-editor" role="group" aria-label="小タスクの候補">
       <p
-        className={
-          failureMessage
-            ? 'split-editor-message failed'
-            : 'split-editor-message'
-        }
+        className="split-editor-message"
         role={failureMessage ? 'alert' : undefined}
       >
-        {failureMessage ??
-          'AIの分割案です。名前や手順メモの調整・追加・削除をしてから確定できます。'}
+        {failureMessage ?? (
+          <>
+            <Icon name="sparkle" className="split-editor-sparkle" />
+            こう分けてみました。自由に直してから追加できます。
+          </>
+        )}
       </p>
 
       {drafts.length > 0 && (
         <ol className="split-editor-list">
           {drafts.map((draft, index) => (
             <li key={draft.key} className="split-editor-item">
-              <div className="split-editor-row">
+              <span className="split-editor-number" aria-hidden="true">
+                {index + 1}
+              </span>
+              <div className="split-editor-fields">
                 <input
-                  className="ui-input split-editor-input"
+                  className="ui-input"
                   value={draft.title}
                   maxLength={TASK_TITLE_MAX_LENGTH}
                   placeholder="小タスクを入力"
@@ -74,50 +78,60 @@ export default function SplitCandidateEditor({
                     updateDraft(draft.key, { title: event.target.value })
                   }
                 />
-                <button
-                  type="button"
-                  className="ui-button split-editor-small"
-                  aria-label={`小タスク${index + 1}を候補から外す`}
-                  disabled={busy}
-                  onClick={() =>
-                    onChange(drafts.filter((item) => item.key !== draft.key))
+                <textarea
+                  className="ui-input split-editor-description"
+                  rows={draft.description ? 2 : 1}
+                  value={draft.description}
+                  maxLength={TASK_DESCRIPTION_MAX_LENGTH}
+                  placeholder="手順やメモ（任意）"
+                  aria-label={`小タスク${index + 1}のメモ`}
+                  onChange={(event) =>
+                    updateDraft(draft.key, { description: event.target.value })
                   }
-                >
-                  削除
-                </button>
+                />
               </div>
-              <textarea
-                className="ui-input split-editor-description-input"
-                rows={2}
-                value={draft.description}
-                maxLength={TASK_DESCRIPTION_MAX_LENGTH}
-                placeholder="手順やメモ（任意）"
-                aria-label={`小タスク${index + 1}の詳細説明`}
-                onChange={(event) =>
-                  updateDraft(draft.key, { description: event.target.value })
+              <button
+                type="button"
+                className="ui-icon-button"
+                aria-label={`小タスク${index + 1}を候補から外す`}
+                title="候補から外す"
+                disabled={busy}
+                onClick={() =>
+                  onChange(drafts.filter((item) => item.key !== draft.key))
                 }
-              />
+              >
+                <Icon name="close" />
+              </button>
             </li>
           ))}
         </ol>
       )}
 
       {!valid && (
-        <p className="split-editor-message failed">
-          名前が空の小タスクがあります。名前を入力するか、削除してください。
+        <p className="split-editor-message is-invalid">
+          名前が空の小タスクがあります。名前を入力するか、候補から外してください。
         </p>
       )}
 
       <div className="split-editor-actions">
         <button
           type="button"
-          className="ui-button split-editor-small"
+          className="ui-text-button"
           disabled={busy}
           onClick={() => onChange([...drafts, newManualDraft()])}
         >
-          ＋ 小タスクを追加
+          <Icon name="plus" />
+          小タスクを追加
         </button>
         <span className="split-editor-spacer" />
+        <button
+          type="button"
+          className="ui-text-button"
+          disabled={busy}
+          onClick={onCancel}
+        >
+          キャンセル
+        </button>
         <button
           type="button"
           className="ui-button ui-button-strong"
@@ -125,14 +139,6 @@ export default function SplitCandidateEditor({
           onClick={onConfirm}
         >
           {confirmLabel}
-        </button>
-        <button
-          type="button"
-          className="ui-button"
-          disabled={busy}
-          onClick={onCancel}
-        >
-          キャンセル
         </button>
       </div>
     </div>

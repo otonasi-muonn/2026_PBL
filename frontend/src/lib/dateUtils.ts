@@ -98,3 +98,18 @@ export function formatMonthDay(value: LocalDate): string {
   const date = localDateToDate(value)
   return `${date.getMonth() + 1}/${date.getDate()}(${weekdayLabel(value)})`
 }
+
+/** 画面表示用の 'M月D日（曜）'（例: 12月2日（水）） */
+export function formatMonthDayLong(value: LocalDate): string {
+  const date = localDateToDate(value)
+  return `${date.getMonth() + 1}月${date.getDate()}日（${weekdayLabel(value)}）`
+}
+
+/** 今日から近い日は「昨日・今日・明日」、それ以外は 'M/D(曜)' で表す */
+export function formatRelativeDay(value: LocalDate, today: LocalDate): string {
+  const days = diffInDays(value, today)
+  if (days === 0) return '今日'
+  if (days === 1) return '明日'
+  if (days === -1) return '昨日'
+  return formatMonthDay(value)
+}
