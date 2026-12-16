@@ -120,7 +120,7 @@ export default function RsesFormPage() {
             回答済み {answeredCount} / {QUESTIONS.length}
           </p>
           {errorMessage && (
-            <p className="ui-error" role="alert">
+            <p className="rses-error" role="alert">
               {errorMessage}
             </p>
           )}

@@ -63,3 +63,7 @@
   margin-top: 0;
   font-size: 1.1rem;
 }
+
+.rses-error {
+  color: red;
+}
