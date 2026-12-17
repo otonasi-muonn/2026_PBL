@@ -32,6 +32,19 @@ export class LlmError extends Error {
   }
 }
 
+// GAS (スプレッドシートへの書き込み) 関連のエラーコード
+export type GasErrorCode = 'GAS_ERROR' | 'GAS_TIMEOUT'
+
+export class GasError extends Error {
+  readonly code: GasErrorCode
+
+  constructor(code: GasErrorCode, message: string, options?: ErrorOptions) {
+    super(message, options)
+    this.name = 'GasError'
+    this.code = code
+  }
+}
+
 // 入力検証エラー (メッセージをそのままクライアントに返してよいもの)
 export class InvalidInputError extends Error {
   constructor(message: string, options?: ErrorOptions) {
@@ -69,6 +82,35 @@ export const errorHandler: ErrorHandler<Env> = (err, c) => {
             error: {
               code: 'LLM_TIMEOUT',
               message: 'AIの応答がタイムアウトしました',
+            },
+          },
+          504,
+        )
+    }
+  }
+
+  // GAS関連のエラーハンドリング
+  // 回答は保存されていないため，クライアントには失敗として返し，同じ `responseId` で再送してもらう
+  if (err instanceof GasError) {
+    console.error(err)
+
+    switch (err.code) {
+      case 'GAS_ERROR':
+        return c.json(
+          {
+            error: {
+              code: 'GAS_ERROR',
+              message: '回答を保存できませんでした',
+            },
+          },
+          502,
+        )
+      case 'GAS_TIMEOUT':
+        return c.json(
+          {
+            error: {
+              code: 'GAS_TIMEOUT',
+              message: '回答の保存がタイムアウトしました',
             },
           },
           504,

@@ -36,14 +36,14 @@
 
 ## 設定の置き場所
 
-| 種類                             | 置き場所                                                | 変更方法                                    |
-| -------------------------------- | ------------------------------------------------------- | ------------------------------------------- |
-| 環境変数 (モデル名など)          | `backend/wrangler.jsonc` の `env.production.vars`       | PR → マージで反映                           |
-| レート制限 (10 回/分・IP 単位)   | `backend/wrangler.jsonc` の `env.production.ratelimits` | PR → マージで反映                           |
-| ルーティング (Static Assets)     | `backend/wrangler.jsonc` の `env.production.assets`     | PR → マージで反映                           |
-| 静的ファイルのセキュリティヘッダ | `frontend/public/_headers`                              | PR → マージで反映                           |
-| シークレット (`LLM_API_KEY`)     | Cloudflare (Worker の Settings → Variables and Secrets) | 管理者がダッシュボードで更新 (デプロイ不要) |
-| デプロイ用の認証情報             | GitHub の Environment `production` の secrets           | 管理者のみ                                  |
+| 種類                                                                | 置き場所                                                | 変更方法                                    |
+| ------------------------------------------------------------------- | ------------------------------------------------------- | ------------------------------------------- |
+| 環境変数 (モデル名など)                                             | `backend/wrangler.jsonc` の `env.production.vars`       | PR → マージで反映                           |
+| レート制限 (10 回/分・IP 単位)                                      | `backend/wrangler.jsonc` の `env.production.ratelimits` | PR → マージで反映                           |
+| ルーティング (Static Assets)                                        | `backend/wrangler.jsonc` の `env.production.assets`     | PR → マージで反映                           |
+| 静的ファイルのセキュリティヘッダ                                    | `frontend/public/_headers`                              | PR → マージで反映                           |
+| シークレット (`LLM_API_KEY`・`GAS_WEBAPP_URL`・`GAS_SHARED_SECRET`) | Cloudflare (Worker の Settings → Variables and Secrets) | 管理者がダッシュボードで更新 (デプロイ不要) |
+| デプロイ用の認証情報                                                | GitHub の Environment `production` の secrets           | 管理者のみ                                  |
 
 - `vars` と `ratelimits` はトップレベル (ローカル開発用) から `env.production` に **引き継がれない** ため，本番にも全ての項目を書きます．
 - ダッシュボードで環境変数 (vars) を変更しても，次のデプロイで `wrangler.jsonc` の値に戻ります．値は Git で管理してください．(シークレットはデプロイしても消えません)
@@ -66,6 +66,7 @@
 6. **`LLM_API_KEY` の登録**: Cloudflare ダッシュボード → Workers & Pages → `2026-pbl` → Settings → Variables and Secrets → Add で，Type を **Secret**，名前を `LLM_API_KEY` にして Google AI Studio の API キーを登録し，Deploy します．
    - CLI の場合: `cd backend && bunx wrangler login && bunx wrangler secret put LLM_API_KEY --env production`
    - 登録するまでは AI 機能がフォールバック (固定の褒め言葉・手動での分割) で動きます．
+   - 同じ手順で `GAS_WEBAPP_URL` と `GAS_SHARED_SECRET` も Secret として登録します．**登録するまでは RSES-J の回答がスプレッドシートに保存されません** (採点結果だけ返り，Workers Logs に `GAS is not configured` が出ます)．
 7. **確認**: 公開URL (Actions の `deploy` ジョブ，または Environments → production に表示) を開き，`/api/health` が `{"status":"ok"}` を返すこと，AI 分割が動くことを確認します．
 
 ## 運用
