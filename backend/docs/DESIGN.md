@@ -52,7 +52,8 @@ backend/
 │       ├── serviceUtils.ts    # toTag (ユーザ入力のタグ化・XMLエスケープ)
 │       ├── mockSplitTask.ts   # splitTask のモック (MOCK_LLM_ERROR / MOCK_LLM_TIMEOUT でエラーを再現)
 │       ├── mockGeneratePraise.ts # generatePraise のモック (同上)
-│       └── scoreRses.ts       # RSES-J の採点 (LLM は使わない純粋関数)
+│       ├── scoreRses.ts       # RSES-J の採点 (LLM は使わない純粋関数)
+│       └── writeRsesRecord.ts # RSES-J の回答を GAS 経由でスプレッドシートに書き込む
 ├── eval/                      # 評価セット (開発時のLLM選択テスト用．**未実装**)
 │   ├── models.json            # 比較するモデルの一覧
 │   ├── splitCases.json        # 分割の入力 (タイトル・本文) と期待条件 (サブタスク数の範囲)
@@ -64,7 +65,7 @@ backend/
 │   ├── health.test.ts         # GET /api/health
 │   ├── tasks.test.ts          # POST /api/tasks/split (正常系・入力エラー・LLMエラー)
 │   ├── praise.test.ts         # POST /api/praise (正常系・入力エラー・LLMエラー)
-│   ├── questionnaires.test.ts # POST /api/questionnaires/rses-j/score (正常系・入力エラー)
+│   ├── questionnaires.test.ts # POST /api/questionnaires/rses-j/score (正常系・入力エラー・GAS 連携)
 │   ├── middleware.test.ts     # セキュリティヘッダ・CORS (許可しないこと)・ボディサイズ制限
 │   ├── rateLimit.test.ts      # レート制限
 │   ├── logging.test.ts        # ログに利用者の入力 (自由記述) が残らないこと
@@ -348,17 +349,22 @@ LLMの混雑を回避するため，エラーを返す前に `llm.ts` で **フ�
 | 役割           | 置き場所                                                             |
 | -------------- | -------------------------------------------------------------------- |
 | エンドポイント | `routes/questionnaires.ts` (`POST /api/questionnaires/rses-j/score`) |
-| 入出力スキーマ | `schemas.ts` (`rsesInputSchema` / `rsesOutputSchema`)                |
+| 入出力スキーマ | `schemas.ts` (`rsesSubmissionInputSchema` / `rsesOutputSchema`)      |
 | 採点           | `services/scoreRses.ts` (`scoreRses()`)                              |
+| 保存 (GAS)     | `services/writeRsesRecord.ts` (`writeRsesRecord()`)                  |
 
-- 処理の流れは `jsonValidator(rsesInputSchema)` → `scoreRses()` → `rsesOutputSchema.parse()` → `200`．
-- LLM を使わないため，モックの切り替え (`USE_MOCK`)・タイムアウト・モデルフォールバックは無い．
+- 処理の流れは `jsonValidator(rsesSubmissionInputSchema)` → `scoreRses()` → `rsesOutputSchema.parse()` → `writeRsesRecord()` (GAS経由でスプレッドシートに1行書き込む) → `200`．
+- LLM を使わないため，モックの切り替え (`USE_MOCK`)・モデルフォールバックは無い．
+- GASへの書き込みに失敗したら `502 GAS_ERROR`，8秒でタイムアウトしたら `504 GAS_TIMEOUT` を返し，採点結果は返さない．クライアントは同じ `responseId` で再送する (GAS側で重複を除く)．GASの仕様は [API.md](./API.md#スプレッドシート書き込みapi-gas) を参照．
+- `GAS_WEBAPP_URL` / `GAS_SHARED_SECRET` のどちらかが未設定なら，書き込みを省略して採点結果だけ返す (ローカル開発・テスト用)．
 - 採点結果も出力スキーマで検証する．失敗するのは実装のバグのときだけなので，`ZodError` はそのまま `errorHandler` に渡り `500 INTERNAL` になる．
-- サーバは回答も採点結果も **保存しない**．(ログに出るのはメソッド・パス・ステータス・処理時間のみ)
+- Worker自体は回答も採点結果も保存しない (保存先はGASのスプレッドシートのみ)．ログに出るのはメソッド・パス・ステータス・処理時間と，GASのエラーの種類のみ．
 - 他のエンドポイントと同じく，ボディサイズ制限 (4KB) とレート制限 (10 req/m．IP単位で全エンドポイント共通) の対象になる．
 - フロントエンドは `RsesFormPage.tsx` で全10問に回答して「回答を完了する」を押したときに，`lib/api.ts` の `requestRsesScore()` で呼び出す．応答は `parseRsesScoreResponse()` でこのスキーマと同じ条件 (件数・範囲・合計の一致) を確かめてから表示する．
 
-### リクエスト (`rsesInputSchema`)
+### リクエスト (`rsesSubmissionInputSchema`)
+
+`answers` (下記) に加えて，`responseId` (UUID)・`participantId` (UUID)・`answeredAt` (Z付きUTCのISO 8601)・`utcOffsetMinutes` (-720\~840 の整数)・`appMode` (`production` / `development`) が必須．いずれかが無い・不正なら `400 INVALID_INPUT`．
 
 ```jsonc
 {
@@ -403,13 +409,13 @@ LLMの混雑を回避するため，エラーを返す前に `llm.ts` で **フ�
 
 - 設問 2・5・6・8・9 は **逆転項目** とし，得点を `5 - 同意の度合い` にする．それ以外の設問は同意の度合いをそのまま得点にする．
 - `totalScore` は 10 項目の得点の合計 (10~40 点) で，**高いほど自尊感情が高い**．
-- `scoreRses()` は LLM を使わない同期の純粋関数で，検証済みの入力 (`RsesInput`) を受け取る前提とする．入力の検証はルートの `jsonValidator(rsesInputSchema)` が行う．
+- `scoreRses()` は LLM を使わない同期の純粋関数で，検証済みの入力 (`RsesInput`) を受け取る前提とする．入力の検証はルートの `jsonValidator(rsesSubmissionInputSchema)` が行う．
 
 ### 未決事項
 
 | 項目                     | 現状                                              | 備考                                                                                                                                                                             |
 | ------------------------ | ------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 回答・採点結果の保存     | 保存しない (画面に表示するだけ)                   | 端末内 (IndexedDB) への保存と研究用 JSON への追加は未実装．フロントエンドの [DATA_DESIGN.md](../../frontend/docs/DATA_DESIGN.md) と合わせて決める                                |
+| 回答・採点結果の保存     | Workerが GAS 経由でスプレッドシートに保存する     | 端末内 (IndexedDB) への保存と研究用 JSON への追加は未実装．フロントエンドの [DATA_DESIGN.md](../../frontend/docs/DATA_DESIGN.md) と合わせて決める                                |
 | 呼び出し失敗時の扱い     | エラーを表示して回答中の画面に戻す                | 回答はそのまま残り，利用者が再度「回答を完了する」を押して再送する．失敗の理由 (レート制限・通信エラーなど) は区別せず，同じメッセージを出す．クライアント側のタイムアウトは無い |
 | 実施時期・日時・スキップ | 入力に含めない                                    | 初回と約4週間後の2回実施する構想だが，実施方法が未決定のため                                                                                                                     |
 | 画面との対応             | 画面 (`RsesFormPage.tsx`) は API の値で回答を持つ | 画面の選択肢・設問の順番を変える場合は，このスキーマと採点規則も合わせて直す                                                                                                     |
