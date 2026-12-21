@@ -107,10 +107,6 @@
   outline-offset: -2px;
 }
 
-.week-task.is-highest .week-task-button {
-  border-left-color: var(--ui-priority);
-}
-
 .week-task.is-completed .week-task-button {
   border-left-color: var(--ui-success-rich);
   color: var(--ui-muted);
@@ -122,13 +118,6 @@
 
 .week-task-title {
   min-width: 0;
-}
-
-.week-task-star {
-  display: inline-flex;
-  flex: none;
-  align-self: center;
-  color: var(--ui-priority);
 }
 
 .week-task-tag {
@@ -232,4 +221,30 @@
   .week-form-delete {
     margin-left: 0;
   }
+}
+
+/* 私的な予定の時刻表示と、追加・編集フォームの時刻入力 */
+.week-task-time {
+  flex: none;
+  color: var(--ui-muted);
+  font-size: 0.82rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.week-form-times {
+  display: grid;
+  gap: 6px;
+}
+
+.week-form-time {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--ui-muted);
+  font-size: 0.84rem;
+}
+
+.week-form-time .ui-input {
+  flex: 1;
+  min-width: 0;
 }

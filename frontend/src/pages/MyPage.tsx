@@ -32,7 +32,6 @@ import { purgeAllDeletedDataNow } from '../lib/taskRepository'
 import type { UserProfile } from '../lib/userProfile'
 import {
   imageFileToAvatarDataUrl,
-  PRESET_AVATAR_OPTIONS,
   saveUserProfile,
   USER_NAME_MAX_LENGTH,
 } from '../lib/userProfile'
@@ -146,9 +145,6 @@ export default function MyPage({ onNavigate }: MyPageProps) {
   const selectedTone = PRAISE_TONE_OPTIONS.find(
     (option) => option.value === praiseTone,
   )
-  const draftInitial =
-    [...(profileDraft?.name ?? userProfile.name).trim()][0] ?? 'サ'
-
   const handleAvatarFileChange = async (
     event: ChangeEvent<HTMLInputElement>,
   ) => {
@@ -335,26 +331,6 @@ export default function MyPage({ onNavigate }: MyPageProps) {
                 role="group"
                 aria-labelledby="my-page-icon-label"
               >
-                {PRESET_AVATAR_OPTIONS.map((option) => {
-                  const selected = profileDraft.icon === option.id
-                  return (
-                    <button
-                      key={option.id}
-                      type="button"
-                      className="my-page-avatar-choice"
-                      aria-pressed={selected}
-                      aria-label={option.label}
-                      title={option.label}
-                      onClick={() =>
-                        setProfileDraft({ ...profileDraft, icon: option.id })
-                      }
-                    >
-                      <span aria-hidden="true">
-                        {option.id === 'initial' ? draftInitial : option.symbol}
-                      </span>
-                    </button>
-                  )
-                })}
                 <label
                   className={
                     profileDraft.icon.startsWith('data:image/')
@@ -370,6 +346,17 @@ export default function MyPage({ onNavigate }: MyPageProps) {
                   />
                   画像を選ぶ
                 </label>
+                {profileDraft.icon !== 'initial' && (
+                  <button
+                    type="button"
+                    className="my-page-avatar-delete"
+                    onClick={() =>
+                      setProfileDraft({ ...profileDraft, icon: 'initial' })
+                    }
+                  >
+                    アイコンを削除
+                  </button>
+                )}
               </div>
             </div>
 

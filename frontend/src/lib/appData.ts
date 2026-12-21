@@ -1,6 +1,8 @@
+import type { CalendarEvent } from '../types/calendarEvent'
 import type { PraiseRecord, PraiseTone } from '../types/praise'
 import type { Task } from '../types/task'
 import { DEFAULT_PRAISE_TONE } from './api'
+import { listCalendarEvents } from './calendarEventRepository'
 import { onDataChanged } from './dataEvents'
 import { getParticipantId } from './participant'
 import { listPraiseRecords } from './praiseRepository'
@@ -20,6 +22,8 @@ export type AppDataSnapshot = {
   status: AppDataStatus
   /** 論理削除されていないタスク（親・子とも） */
   tasks: Task[]
+  /** 論理削除されていない私的な予定（タスクとは別。今週の予定で追加し、カレンダーに表示する） */
+  calendarEvents: CalendarEvent[]
   praiseRecords: PraiseRecord[]
   praiseTone: PraiseTone
   userProfile: UserProfile
@@ -32,6 +36,7 @@ export type AppDataSnapshot = {
 export type AppDataSource = {
   initialize: () => Promise<void>
   loadTasks: () => Promise<Task[]>
+  loadCalendarEvents?: () => Promise<CalendarEvent[]>
   loadPraiseRecords: () => Promise<PraiseRecord[]>
   loadPraiseTone?: () => Promise<PraiseTone>
   loadUserProfile?: () => Promise<UserProfile>
@@ -42,6 +47,7 @@ export type AppDataSource = {
 const defaultSource: AppDataSource = {
   initialize: initializeAppData,
   loadTasks: listTasks,
+  loadCalendarEvents: listCalendarEvents,
   loadPraiseRecords: listPraiseRecords,
   loadPraiseTone: getPraiseTone,
   loadUserProfile: getUserProfile,
@@ -52,6 +58,7 @@ const defaultSource: AppDataSource = {
 const INITIAL_SNAPSHOT: AppDataSnapshot = {
   status: 'loading',
   tasks: [],
+  calendarEvents: [],
   praiseRecords: [],
   praiseTone: DEFAULT_PRAISE_TONE,
   userProfile: DEFAULT_USER_PROFILE,
@@ -77,22 +84,32 @@ export function createAppDataStore(source: AppDataSource = defaultSource) {
     try {
       initialization ??= source.initialize()
       await initialization
-      const [tasks, praiseRecords, participantId, praiseTone, userProfile] =
-        await Promise.all([
-          source.loadTasks(),
-          source.loadPraiseRecords(),
-          source.loadParticipantId(),
-          source.loadPraiseTone
-            ? source.loadPraiseTone()
-            : Promise.resolve(DEFAULT_PRAISE_TONE),
-          source.loadUserProfile
-            ? source.loadUserProfile()
-            : Promise.resolve(DEFAULT_USER_PROFILE),
-        ])
+      const [
+        tasks,
+        calendarEvents,
+        praiseRecords,
+        participantId,
+        praiseTone,
+        userProfile,
+      ] = await Promise.all([
+        source.loadTasks(),
+        source.loadCalendarEvents
+          ? source.loadCalendarEvents()
+          : Promise.resolve([]),
+        source.loadPraiseRecords(),
+        source.loadParticipantId(),
+        source.loadPraiseTone
+          ? source.loadPraiseTone()
+          : Promise.resolve(DEFAULT_PRAISE_TONE),
+        source.loadUserProfile
+          ? source.loadUserProfile()
+          : Promise.resolve(DEFAULT_USER_PROFILE),
+      ])
       if (loadId !== latestLoad) return
       setSnapshot({
         status: 'ready',
         tasks,
+        calendarEvents,
         praiseRecords,
         praiseTone,
         userProfile,
