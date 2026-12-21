@@ -405,3 +405,10 @@
     grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
   }
 }
+
+/* 読み上げるボタン */
+.today-praise-speech {
+  display: flex;
+  justify-content: flex-end;
+  margin-top: 0.5rem;
+}

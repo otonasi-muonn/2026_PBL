@@ -22,6 +22,7 @@ import {
   draftsToTaskInputs,
   splitFailureMessage,
 } from '../lib/splitCandidates'
+import { isSpeechSupported, speakText, stopSpeech } from '../lib/speech'
 import { scheduleUpdate } from '../lib/taskEdit'
 import {
   addChildTasks,
@@ -732,6 +733,13 @@ export default function TodayPage({ onNavigate }: TodayPageProps) {
     ? (praiseRecords.find((record) => record.id === praise.id) ?? praise)
     : null
 
+  /** 読み上げを止める処理 */
+  useEffect(() => {
+    return () => {
+      stopSpeech()
+    }
+  }, [shownPraise?.id])
+
   /**
    * 完了（completed が true）または再開を保存する。
    * 褒め言葉を出す節目を越えたときは確定した completedAt を返し、それ以外は null を返す。
@@ -966,6 +974,17 @@ export default function TodayPage({ onNavigate }: TodayPageProps) {
         onClose={() => setPraiseQueue((queue) => queue.slice(1))}
       >
         <p className="today-praise-message">{shownPraise?.message}</p>
+        {shownPraise && isSpeechSupported() && (
+          <div className="today-praise-speech">
+            <button
+              type="button"
+              className="ui-text-button"
+              onClick={() => speakText(shownPraise.message)}
+            >
+              読み上げる
+            </button>
+          </div>
+        )}
         <p id="today-praise-rating-prompt" className="today-praise-prompt">
           この褒め言葉はどうでしたか？
         </p>
