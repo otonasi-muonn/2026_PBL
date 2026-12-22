@@ -11,6 +11,10 @@ export interface CalendarEvent {
   startDate: LocalDate
   /** 単一日の予定なら startDate と同じ日 */
   endDate: LocalDate
+  /** 開始時刻 'HH:MM'。時刻を設定しない予定は null（旧データでは未定義） */
+  startTime?: string | null
+  /** 終了時刻 'HH:MM'。時刻を設定しない予定は null（旧データでは未定義） */
+  endTime?: string | null
   createdAt: IsoDateTime
   updatedAt: IsoDateTime
   /** 論理削除の日時。null なら有効 */

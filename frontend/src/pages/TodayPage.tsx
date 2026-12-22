@@ -711,6 +711,11 @@ export default function TodayPage({ onNavigate }: TodayPageProps) {
   const [praiseQueue, setPraiseQueue] = useState<PraiseRecord[]>([])
   const [editing, setEditing] = useState<InlineEditDraft | null>(null)
   const [actionError, setActionError] = useState<string | null>(null)
+  // 進捗100%で出すアンケート案内ポップを閉じたときの状態（日付と件数）。
+  // 件数が変わって再び100%になったら、また出す
+  const [surveyPopupDismissedAt, setSurveyPopupDismissedAt] = useState<
+    string | null
+  >(null)
 
   const rows = selectTodayRows(tasks, todayKey)
   // 未完了が上 → 優先度（最優先・通常・最低）→ 締切が近い順 → 元の順序
@@ -880,6 +885,8 @@ export default function TodayPage({ onNavigate }: TodayPageProps) {
   }
 
   const allDone = totalUnits > 0 && progress === 100
+  const surveyPopupKey = `${todayKey}:${completedUnits}/${totalUnits}`
+  const showSurveyPopup = allDone && surveyPopupDismissedAt !== surveyPopupKey
   const progressText =
     totalSubtasks > 0
       ? `${totalUnits}件中${completedUnits}件完了（小タスク${totalSubtasks}件中${completedSubtasks}件）`
@@ -1008,6 +1015,62 @@ export default function TodayPage({ onNavigate }: TodayPageProps) {
           あなた自身ではなく、褒め言葉への評価です。マイページでいつでも変えられます。
         </p>
       </PraiseModal>
+      {showSurveyPopup && (
+        <div className="today-survey-popup" role="status">
+          <svg
+            className="today-survey-popup-cloud"
+            viewBox="-8 -6 811 595"
+            aria-hidden="true"
+          >
+            <path
+              className="today-survey-popup-cloud-shape"
+              d="M 94 189 A 108 108 0 0 1 277 80 A 136 136 0 0 1 520 80 A 120 120 0 0 1 722 189 A 119 119 0 0 1 704 413 A 126 126 0 0 1 522 538 A 185 185 0 0 1 282 536 A 126 126 0 0 1 99 413 A 114 114 0 0 1 94 189 Z"
+              strokeLinejoin="round"
+              vectorEffect="non-scaling-stroke"
+            />
+          </svg>
+          <div className="today-survey-popup-content">
+            <p className="today-survey-popup-title">
+              アンケート回答を
+              <br />
+              お願いします
+            </p>
+            <p className="today-survey-popup-sub">1分で終わる簡単な質問です</p>
+            <div className="today-survey-popup-actions">
+              <button
+                type="button"
+                className="today-survey-popup-answer"
+                onClick={() => onNavigate('rses')}
+              >
+                回答する
+              </button>
+              <button
+                type="button"
+                className="today-survey-popup-later"
+                onClick={() => setSurveyPopupDismissedAt(surveyPopupKey)}
+              >
+                あとで
+              </button>
+            </div>
+          </div>
+          <button
+            type="button"
+            className="today-survey-popup-close"
+            aria-label="アンケート案内を閉じる"
+            onClick={() => setSurveyPopupDismissedAt(surveyPopupKey)}
+          >
+            <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true">
+              <path
+                d="M6 6l12 12M18 6L6 18"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2"
+                strokeLinecap="round"
+              />
+            </svg>
+          </button>
+        </div>
+      )}
     </main>
   )
 }

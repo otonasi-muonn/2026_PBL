@@ -7,6 +7,11 @@ import {
   softDeleteTask,
   updateTask,
 } from '../src/lib/taskRepository'
+import {
+  createCalendarEvent,
+  softDeleteCalendarEvent,
+  updateCalendarEvent,
+} from '../src/lib/calendarEventRepository'
 import { saveUserProfile } from '../src/lib/userProfile'
 
 beforeEach(resetDatabase)
@@ -51,6 +56,33 @@ describe('画面に渡すデータのストア', () => {
           store.getSnapshot().userProfile.icon === 'preset:leaf',
       )
       expect(notified).toBeGreaterThanOrEqual(5)
+    } finally {
+      stop()
+    }
+  })
+
+  test('私的な予定の登録・編集・削除が通知され、読み直した内容に更新される', async () => {
+    const store = createAppDataStore()
+    const stop = store.subscribe(() => undefined)
+    try {
+      await waitFor(() => store.getSnapshot().status === 'ready')
+      expect(store.getSnapshot().calendarEvents).toEqual([])
+
+      const event = await createCalendarEvent({
+        title: 'アルバイト',
+        startDate: '2026-12-18',
+      })
+      await waitFor(() => store.getSnapshot().calendarEvents.length === 1)
+      // 私的な予定はタスクには入らない（今日のタスクに出ない）
+      expect(store.getSnapshot().tasks).toEqual([])
+
+      await updateCalendarEvent(event.id, { title: '歯医者' })
+      await waitFor(
+        () => store.getSnapshot().calendarEvents[0]?.title === '歯医者',
+      )
+
+      await softDeleteCalendarEvent(event.id)
+      await waitFor(() => store.getSnapshot().calendarEvents.length === 0)
     } finally {
       stop()
     }

@@ -5,6 +5,10 @@ import { useAppData } from '../hooks/useAppData'
 import { useToday } from '../hooks/useToday'
 import { isCompletedOnDate, summarizeDayAchievement } from '../lib/achievement'
 import {
+  calendarEventsOnDate,
+  formatCalendarEventTime,
+} from '../lib/calendarEventSelectors'
+import {
   formatMonthDay,
   formatMonthDayLong,
   isoToLocalDate,
@@ -15,12 +19,12 @@ import {
   compareActiveTasks,
   isScheduledOn,
   isTaskOnDate,
-  priorityOf,
 } from '../lib/taskSelectors'
 import './CalendarPage.css'
 
-// カレンダー画面。当日の完了数（実完了日基準）に応じて面積が広がる半透明の円で
-// 積み重ねを穏やかに可視化する。予定のみの日には円を出さず、予定の確認機能は維持する。
+// カレンダー画面。当日の完了数（実完了日基準・親タスク単位）に応じて面積が広がる半透明の円で
+// 積み重ねを穏やかに可視化する。タスクの予定がある日にはバーを、私的な予定がある日には
+// 灰色のドットを付け、選択日のパネルにはタスクの後に私的な予定を表示する。
 
 const WEEKDAYS = ['月', '火', '水', '木', '金', '土', '日']
 
@@ -30,7 +34,7 @@ function firstOfMonth(date: string) {
 }
 
 export default function CalendarPage() {
-  const { status, tasks, errorMessage } = useAppData()
+  const { status, tasks, calendarEvents, errorMessage } = useAppData()
   const today = useToday()
   const [displayMonth, setDisplayMonth] = useState(() => firstOfMonth(today))
   const [selectedDay, setSelectedDay] = useState<number | null>(() =>
@@ -54,6 +58,10 @@ export default function CalendarPage() {
   const selectedTasks = selectedSummary
     ? [...selectedSummary.tasks].sort(compareActiveTasks)
     : []
+  const selectedEvents =
+    selectedKey === null
+      ? []
+      : calendarEventsOnDate(calendarEvents, selectedKey)
   const isShowingToday = selectedKey === today
 
   function changeMonth(offset: number) {
@@ -74,7 +82,10 @@ export default function CalendarPage() {
     summaryParts.push(`完了 ${selectedSummary.completedCount}件`)
   }
   if (selectedSummary && selectedSummary.plannedCount > 0) {
-    summaryParts.push(`予定 ${selectedSummary.plannedCount}件`)
+    summaryParts.push(`タスク予定 ${selectedSummary.plannedCount}件`)
+  }
+  if (selectedEvents.length > 0) {
+    summaryParts.push(`予定 ${selectedEvents.length}件`)
   }
 
   return (
@@ -156,13 +167,17 @@ export default function CalendarPage() {
               const day = index + 1
               const dateKey = toLocalDate(new Date(year, month, day))
               const summary = summarizeDayAchievement(tasks, dateKey)
+              const dayEvents = calendarEventsOnDate(calendarEvents, dateKey)
               const isToday = dateKey === today
               const statusParts: string[] = []
               if (summary.completedCount > 0) {
                 statusParts.push(`完了${summary.completedCount}件`)
               }
               if (summary.plannedCount > 0) {
-                statusParts.push(`予定${summary.plannedCount}件`)
+                statusParts.push(`タスク予定${summary.plannedCount}件`)
+              }
+              if (dayEvents.length > 0) {
+                statusParts.push(`予定${dayEvents.length}件`)
               }
               const statusText =
                 statusParts.length === 0 ? '予定なし' : statusParts.join('・')
@@ -192,11 +207,15 @@ export default function CalendarPage() {
                     />
                   )}
                   <span className="calendar-day-number">{day}</span>
-                  {summary.plannedCount > 0 && (
-                    <span
-                      className="calendar-day-plan-bar"
-                      aria-hidden="true"
-                    />
+                  {(summary.plannedCount > 0 || dayEvents.length > 0) && (
+                    <span className="calendar-day-markers" aria-hidden="true">
+                      {summary.plannedCount > 0 && (
+                        <span className="calendar-day-plan-bar" />
+                      )}
+                      {dayEvents.length > 0 && (
+                        <span className="calendar-day-event-dot" />
+                      )}
+                    </span>
                   )}
                 </button>
               )
@@ -225,7 +244,11 @@ export default function CalendarPage() {
             </span>
             <span className="calendar-legend-item">
               <span className="calendar-legend-plan-bar" />
-              予定あり
+              タスク予定あり
+            </span>
+            <span className="calendar-legend-item">
+              <span className="calendar-legend-event-dot" />
+              予定
             </span>
           </p>
         </section>
@@ -254,7 +277,7 @@ export default function CalendarPage() {
             </p>
           ) : status === 'loading' ? (
             <p className="ui-empty">読み込み中…</p>
-          ) : selectedTasks.length === 0 ? (
+          ) : selectedTasks.length === 0 && selectedEvents.length === 0 ? (
             <p className="ui-empty">この日の予定・完了はありません。</p>
           ) : (
             <ul className="calendar-items">
@@ -264,7 +287,6 @@ export default function CalendarPage() {
                 const plannedOnDay = isTaskOnDate(task, selectedKey)
                 const deadlineOnly =
                   plannedOnDay && !isScheduledOn(task, selectedKey)
-                const highest = priorityOf(task) === 'highest' && !completed
                 const metaParts: string[] = []
                 if (deadlineOnly) metaParts.push('締切')
                 if (completedOnDay) {
@@ -285,15 +307,7 @@ export default function CalendarPage() {
                       {completed && <Icon name="check" />}
                     </span>
                     <div className="calendar-item-body">
-                      <span className="calendar-item-title">
-                        {highest && (
-                          <span className="calendar-item-star">
-                            <Icon name="star" filled />
-                            <span className="ui-visually-hidden">最優先</span>
-                          </span>
-                        )}
-                        {task.title}
-                      </span>
+                      <span className="calendar-item-title">{task.title}</span>
                       {metaParts.length > 0 && (
                         <span
                           className={
@@ -310,6 +324,26 @@ export default function CalendarPage() {
                           {task.description}
                         </span>
                       )}
+                    </div>
+                  </li>
+                )
+              })}
+              {selectedEvents.map((event) => {
+                const time = formatCalendarEventTime(event)
+                return (
+                  <li
+                    key={`event-${event.id}`}
+                    className="calendar-item is-event"
+                  >
+                    <span
+                      className="calendar-item-mark calendar-item-event-dot"
+                      aria-hidden="true"
+                    />
+                    <div className="calendar-item-body">
+                      <span className="calendar-item-title">{event.title}</span>
+                      <span className="calendar-item-meta">
+                        {time ? `${time}・予定` : '予定'}
+                      </span>
                     </div>
                   </li>
                 )

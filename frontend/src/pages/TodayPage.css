@@ -412,3 +412,162 @@
   justify-content: flex-end;
   margin-top: 0.5rem;
 }
+
+/* 進捗100%で右下に出すアンケート案内ポップ（雲の形）
+   文字・ボタン・×の大きさは、ポップの幅に対する割合（cqw）で決める */
+.today-survey-popup {
+  position: fixed;
+  right: 20px;
+  bottom: 20px;
+  z-index: 40;
+  container-type: inline-size;
+  width: min(300px, calc(100vw - 32px));
+  aspect-ratio: 811 / 595;
+  filter: drop-shadow(0 10px 16px rgba(57, 108, 170, 0.22));
+  animation: today-survey-popup-in 0.45s cubic-bezier(0.2, 1.4, 0.4, 1) both;
+  transform-origin: bottom right;
+}
+
+@keyframes today-survey-popup-in {
+  from {
+    opacity: 0;
+    transform: translateY(14px) scale(0.82);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.today-survey-popup-cloud {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+
+.today-survey-popup-cloud-shape {
+  fill: #dfeefc;
+  stroke: #93c2f2;
+  stroke-width: 3.5px;
+}
+
+.today-survey-popup-content {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: 9% 20% 0;
+  text-align: center;
+}
+
+.today-survey-popup-title {
+  margin: 0;
+  color: #1d2a40;
+  font-size: 6.4cqw;
+  font-weight: 800;
+  line-height: 1.32;
+}
+
+.today-survey-popup-sub {
+  margin: 2.6cqw 0 0;
+  color: #5d6b7e;
+  font-size: 4cqw;
+  line-height: 1.4;
+}
+
+.today-survey-popup-actions {
+  display: flex;
+  align-items: center;
+  gap: 3.6cqw;
+  margin-top: 5cqw;
+}
+
+.today-survey-popup-answer,
+.today-survey-popup-later {
+  appearance: none;
+  border: 0;
+  font: inherit;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.today-survey-popup-answer {
+  padding: 2.4cqw 6cqw;
+  border-radius: 999px;
+
+  box-shadow: 0 3px 8px rgba(10, 123, 189, 0.35);
+  color: #111e2e;
+  font-size: 3.8cqw;
+  font-weight: 700;
+  line-height: 1.3;
+}
+
+.today-survey-popup-later {
+  padding: 2cqw 1cqw;
+  background: transparent;
+  color: #6b778a;
+  font-size: 3.6cqw;
+  line-height: 1.3;
+}
+
+@media (hover: hover) {
+  .today-survey-popup-answer:hover {
+    filter: brightness(1.08);
+  }
+
+  .today-survey-popup-later:hover {
+    color: #3f4b5e;
+  }
+}
+
+.today-survey-popup-answer:focus-visible,
+.today-survey-popup-later:focus-visible,
+.today-survey-popup-close:focus-visible {
+  outline: 2px solid #0a7bbd;
+  outline-offset: 2px;
+}
+
+/* 右上の白い丸の×ボタン（雲の右上のふくらみに重ねる） */
+.today-survey-popup-close {
+  appearance: none;
+  position: absolute;
+  top: 16.3%;
+  left: 84.5%;
+  display: grid;
+  place-content: center;
+  width: 10cqw;
+  height: 10cqw;
+  min-width: 34px;
+  min-height: 34px;
+  padding: 0;
+  border: 2.5px solid #93c2f2;
+  border-radius: 50%;
+  background: #fff;
+  box-shadow: 0 2px 6px rgba(70, 110, 160, 0.22);
+  color: #5d6b7e;
+  cursor: pointer;
+  transform: translate(-50%, -50%);
+}
+
+@media (hover: hover) {
+  .today-survey-popup-close:hover {
+    color: #1d2a40;
+  }
+}
+
+/* 狭い画面では下部タブバーの上に出す */
+@media (max-width: 899.98px) {
+  .today-survey-popup {
+    right: 12px;
+    bottom: calc(var(--tabbar-height) + var(--safe-bottom) + 12px);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .today-survey-popup {
+    animation: none;
+  }
+}
