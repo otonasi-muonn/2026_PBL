@@ -93,54 +93,6 @@ describe('summarizeDayAchievement（カレンダーの日別達成量）', () =>
     expect(monthly.days[11].completedCount).toBe(dec12.completedCount)
   })
 
-  test('件数は親タスク単位で数える（親＋子4つで予定1件・完了1件）', () => {
-    const parent = task({
-      id: 'parent',
-      scheduledStartDate: '2026-12-10',
-      scheduledEndDate: '2026-12-10',
-      completedAt: '2026-12-10T03:00:00.000Z',
-    })
-    const children = [1, 2, 3, 4].map((n) =>
-      task({
-        id: `child-${n}`,
-        parentId: 'parent',
-        scheduledStartDate: '2026-12-10',
-        scheduledEndDate: '2026-12-10',
-        completedAt: '2026-12-10T03:00:00.000Z',
-      }),
-    )
-    const summary = summarizeDayAchievement([parent, ...children], '2026-12-10')
-    // 一覧には親・子とも出るが、件数は今日のタスクと同じ親単位
-    expect(summary.tasks).toHaveLength(5)
-    expect(summary.plannedCount).toBe(1)
-    expect(summary.completedCount).toBe(1)
-
-    // マイページの月別集計も同じ親単位で一致する
-    const monthly = summarizeMonthlyAchievements(
-      [parent, ...children],
-      2026,
-      11,
-      '2026-12-16',
-    )
-    expect(monthly.days[9].completedCount).toBe(1)
-    expect(monthly.totalCompleted).toBe(1)
-  })
-
-  test('親が対象に入っていない子どうしも、同じ親なら合わせて1件', () => {
-    const children = [1, 2].map((n) =>
-      task({
-        id: `child-${n}`,
-        parentId: 'parent',
-        scheduledStartDate: '2026-12-10',
-        scheduledEndDate: '2026-12-10',
-        completedAt: '2026-12-10T03:00:00.000Z',
-      }),
-    )
-    const summary = summarizeDayAchievement(children, '2026-12-10')
-    expect(summary.plannedCount).toBe(1)
-    expect(summary.completedCount).toBe(1)
-  })
-
   test('予定も達成もない日は 0 件・円サイズ 0', () => {
     expect(summarizeDayAchievement([], '2026-12-10')).toEqual({
       tasks: [],

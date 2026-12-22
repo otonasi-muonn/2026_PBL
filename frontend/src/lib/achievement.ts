@@ -9,8 +9,6 @@ import { compareByCreation, isTaskOnDate, tasksOnDate } from './taskSelectors'
 
 // 達成量の集計（カレンダーの日別の半透明円、およびマイページの週・月別の積み重ね表示で使う）。
 // カレンダー・マイページともに「実際に完了した日（completedAt のローカル日付）」を達成量の基準とし、
-// 件数は今日のタスク画面と同じ親タスク単位で数える（親とその子は合わせて1件。
-// 親が対象に入っていない子どうしも、同じ親の子は合わせて1件）。
 // カレンダーでは予定・締切がある日の予定確認機能も維持する。
 
 /** 達成 1 件あたりの円の基準直径（px）。面積が達成数に比例するよう √件数 で広げる */
@@ -20,9 +18,9 @@ const MAX_CIRCLE_DIAMETER_PX = 108
 export type DayAchievement = {
   /** その日の予定・締切タスクと、予定外だがその日に完了したタスク */
   tasks: Task[]
-  /** その日に予定または締切があるタスクの件数（親タスク単位。親＋子は合わせて1件） */
+  /** その日に予定または締切があるタスクの件数 */
   plannedCount: number
-  /** その日に実際に完了したタスクの件数（親タスク単位。マイページの日別達成数と同一） */
+  /** その日に実際に完了したタスクの件数（マイページの日別達成数と同一） */
   completedCount: number
   /** 半透明の達成円の直径（px）。completedCount が 0 のときは 0（円を表示しない） */
   circleSizePx: number
@@ -54,14 +52,6 @@ export function isCompletedOnDate(task: Task, date: LocalDate): boolean {
   )
 }
 
-/**
- * 親タスク単位の件数。親自身とその子、または同じ親の子どうしは合わせて1件と数える
- * （今日のタスク画面の「◯件中◯件完了」と同じ単位）。
- */
-function countParentUnits(tasks: Task[]): number {
-  return new Set(tasks.map((task) => task.parentId ?? task.id)).size
-}
-
 /** 当日の完了件数に応じた半透明円の直径（px）。面積が完了件数に比例するよう平方根で拡大し、0 件なら 0 を返す */
 export function achievementCircleSizePx(completedCount: number): number {
   if (completedCount <= 0) return 0
@@ -81,28 +71,23 @@ export function summarizeDayAchievement(
   const extraCompleted = completedOnDay
     .filter((task) => !isTaskOnDate(task, date))
     .sort(compareByCreation)
-  const completedCount = countParentUnits(completedOnDay)
+  const completedCount = completedOnDay.length
   return {
     tasks: [...planned, ...extraCompleted],
-    plannedCount: countParentUnits(planned),
+    plannedCount: planned.length,
     completedCount,
     circleSizePx: achievementCircleSizePx(completedCount),
   }
 }
 
 function countCompletionsByDate(tasks: Task[]): Map<LocalDate, number> {
-  // カレンダーの日別達成数とそろうよう、日ごとに親タスク単位で数える
-  const unitsByDate = new Map<LocalDate, Set<string>>()
+  const counts = new Map<LocalDate, number>()
   for (const task of tasks) {
     if (task.deletedAt !== null || task.completedAt === null) continue
     const date = isoToLocalDate(task.completedAt)
-    const units = unitsByDate.get(date) ?? new Set<string>()
-    units.add(task.parentId ?? task.id)
-    unitsByDate.set(date, units)
+    counts.set(date, (counts.get(date) ?? 0) + 1)
   }
-  return new Map(
-    [...unitsByDate.entries()].map(([date, units]) => [date, units.size]),
-  )
+  return counts
 }
 
 function summarizePoints(
