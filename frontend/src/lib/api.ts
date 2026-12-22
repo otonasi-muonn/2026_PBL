@@ -5,8 +5,8 @@ import {
   TASK_TITLE_MAX_LENGTH,
 } from './taskRepository'
 import type {
-  RsesAnswerValue,
   RsesScoreResultData,
+  RsesSubmission,
 } from '../types/questionnaire'
 
 // バックエンド API（backend/docs/DESIGN.md）の呼び出し。
@@ -69,6 +69,7 @@ export type RsesFailureReason =
   | 'invalid_input' // 回答が10件揃っていない（通信しない）
   | 'rate_limited' // 429（短時間に送りすぎ）
   | 'http_error' // 429 以外の 200 でない応答
+  | 'save_failed' // GAS への保存失敗 (502 GAS_ERROR / 504 GAS_TIMEOUT)
   | 'timeout'
   | 'network_error'
   | 'invalid_response' // 形式が仕様と違う
@@ -277,11 +278,11 @@ export function parseRsesScoreResponse(
 
 /** RSES-J の採点結果を取得する。失敗したら理由を返す（例外は投げない） */
 export async function requestRsesScore(
-  answers: RsesAnswerValue[],
+  submission: RsesSubmission,
   options: ApiOptions = {},
 ): Promise<RsesResult> {
   // 10問揃っていない場合は通信せずに失敗とする
-  if (answers.length !== RSES_ITEM_COUNT) {
+  if (submission.answers.length !== RSES_ITEM_COUNT) {
     return { ok: false, reason: 'invalid_input' }
   }
 
@@ -289,7 +290,7 @@ export async function requestRsesScore(
   try {
     response = await postJson(
       '/api/questionnaires/rses-j/score',
-      { answers },
+      submission,
       RSES_TIMEOUT_MS,
       options,
     )
@@ -301,7 +302,24 @@ export async function requestRsesScore(
   }
   if (response.status === 429) return { ok: false, reason: 'rate_limited' }
   // 仕様では 200 だけが成功（201 などの 2xx も失敗として扱う）
-  if (response.status !== 200) return { ok: false, reason: 'http_error' }
+  if (response.status !== 200) {
+    // 保存失敗 (502 GAS_ERROR / 504 GAS_TIMEOUT) は専用の理由にする
+    if (response.status === 502 || response.status === 504) {
+      try {
+        const data: unknown = await response.json()
+        const code =
+          typeof data === 'object' && data !== null && 'error' in data
+            ? (data as { error?: { code?: unknown } }).error?.code
+            : undefined
+        if (code === 'GAS_ERROR' || code === 'GAS_TIMEOUT') {
+          return { ok: false, reason: 'save_failed' }
+        }
+      } catch {
+        // 本文が読めなければ通常の http_error として扱う
+      }
+    }
+    return { ok: false, reason: 'http_error' }
+  }
   try {
     const score = parseRsesScoreResponse(await response.json())
     return score

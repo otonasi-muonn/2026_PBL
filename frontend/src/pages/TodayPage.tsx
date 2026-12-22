@@ -546,10 +546,10 @@ function TaskRow({
             </div>
             <div className="today-field">
               <span className="today-field-label" aria-hidden="true">
-                締切日
+                締切
               </span>
               <span className="today-field-control">
-                {dateInput('deadline', task.deadlineDate, '締切日')}
+                {dateInput('deadline', task.deadlineDate, '締切')}
               </span>
             </div>
             <div className="today-field">
@@ -587,7 +587,7 @@ function TaskRow({
                   <Icon name="sparkle" />
                   {split.status === 'loading'
                     ? '分けています…'
-                    : '小さく分ける'}
+                    : 'AIで小さく分ける'}
                 </button>
                 <button
                   type="button"
@@ -988,7 +988,7 @@ export default function TodayPage({ onNavigate }: TodayPageProps) {
               className="ui-text-button"
               onClick={() => speakText(shownPraise.message)}
             >
-              読み上げる
+              褒め言葉を読み上げる
             </button>
           </div>
         )}
