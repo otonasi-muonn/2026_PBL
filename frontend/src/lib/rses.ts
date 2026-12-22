@@ -12,6 +12,8 @@ export function rsesFailureMessage(reason: RsesFailureReason): string {
       return `採点の応答に時間がかかりすぎました。${retry}`
     case 'network_error':
       return `サーバーに接続できませんでした。通信状況を確認して、${retry}`
+    case 'save_failed':
+      return `回答を保存できませんでした。回答は残っているので、時間をおいて、${retry}`
     case 'http_error':
     case 'invalid_response':
       return `採点に失敗しました。時間をおいて、${retry}`
