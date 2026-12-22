@@ -1,5 +1,7 @@
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { requestRsesScore } from '../lib/api'
+import { createId } from '../lib/id'
+import { getOrCreateParticipantId } from '../lib/participant'
 import { rsesFailureMessage } from '../lib/rses'
 import type {
   RsesAnswerValue,
@@ -41,6 +43,12 @@ export default function RsesFormPage() {
   )
   // 採点 API の呼び出しに失敗したときに画面へ出すメッセージ
   const [errorMessage, setErrorMessage] = useState<string | null>(null)
+  // 1回の回答を表すIDと回答日時。失敗して再送するときは同じものを使い回し、
+  // 回答を変更したとき・最初からやり直すときに作り直す（重複保存の防止）
+  const pendingSubmission = useRef<{
+    responseId: string
+    answeredAt: string
+  } | null>(null)
 
   const answeredCount = Object.keys(answers).length
   const isAllAnswered = answeredCount === QUESTIONS.length
@@ -60,8 +68,34 @@ export default function RsesFormPage() {
       (_, index) => answers[index + 1],
     )
 
+    // 参加者IDが取れないときは送信せず、エラーを表示して回答中に戻す
+    let participantId: string
+    try {
+      participantId = await getOrCreateParticipantId()
+    } catch {
+      setErrorMessage(
+        '回答を送信できませんでした。時間をおいて、もう一度「回答を完了する」を押してください。',
+      )
+      setStatus('answering')
+      return
+    }
+
+    if (!pendingSubmission.current) {
+      pendingSubmission.current = {
+        responseId: createId(),
+        answeredAt: new Date().toISOString(),
+      }
+    }
+
     // バックエンドの採点APIを呼ぶ（失敗時は例外ではなく `ok: false` と理由が返る）
-    const result = await requestRsesScore(orderedAnswers)
+    const result = await requestRsesScore({
+      answers: orderedAnswers,
+      responseId: pendingSubmission.current.responseId,
+      participantId,
+      answeredAt: pendingSubmission.current.answeredAt,
+      utcOffsetMinutes: -new Date().getTimezoneOffset(),
+      appMode: import.meta.env.PROD ? 'production' : 'development',
+    })
 
     if (result.ok) {
       setScoreResult(result.score)
@@ -101,12 +135,14 @@ export default function RsesFormPage() {
                         name={`rses-question-${questionNumber}`}
                         value={option.value}
                         checked={answers[questionNumber] === option.value}
-                        onChange={() =>
+                        onChange={() => {
+                          // 回答を変えたら別の回答として送るため、IDを作り直す
+                          pendingSubmission.current = null
                           setAnswers((current) => ({
                             ...current,
                             [questionNumber]: option.value,
                           }))
-                        }
+                        }}
                       />
                       {option.label}
                     </label>
@@ -167,7 +203,7 @@ export default function RsesFormPage() {
                 各設問の得点: {scoreResult.itemScores.join(', ')}
               </p>
               <p className="ui-note">
-                ※現在は画面表示のみで、端末内への保存は未実装です。
+                ※回答と採点結果は、研究用のスプレッドシートに保存されます。（文言はチーム確認中）
               </p>
             </div>
           ) : (
@@ -184,6 +220,7 @@ export default function RsesFormPage() {
                 setAnswers({})
                 setScoreResult(null)
               }
+              pendingSubmission.current = null
               setErrorMessage(null)
               setStatus('answering')
             }}
