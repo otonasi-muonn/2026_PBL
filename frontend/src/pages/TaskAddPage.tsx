@@ -502,12 +502,12 @@ export default function TaskAddPage() {
               />
             </label>
             <label className="task-add-date-field">
-              <span>締切日</span>
+              <span>締切</span>
               <input
                 type="date"
                 className="ui-input"
                 value={editing.deadline}
-                aria-label={`「${task.title}」の締切日`}
+                aria-label={`「${task.title}」の締切`}
                 onChange={(event) =>
                   setEditing({ ...editing, deadline: event.target.value })
                 }
@@ -616,10 +616,10 @@ export default function TaskAddPage() {
           </div>
           <div className="task-add-field">
             <span className="task-add-field-label" aria-hidden="true">
-              締切日
+              締切
             </span>
             <span className="task-add-field-control">
-              {dateInput(parent, 'deadline', parent.deadlineDate, '締切日')}
+              {dateInput(parent, 'deadline', parent.deadlineDate, '締切')}
             </span>
           </div>
         </div>
@@ -641,7 +641,7 @@ export default function TaskAddPage() {
             onClick={() => void startParentSplit(parent)}
           >
             <Icon name="sparkle" />
-            {isParentSplitting ? '分けています…' : '小さく分ける'}
+            {isParentSplitting ? '分けています…' : 'AIで小さく分ける'}
           </button>
           {!activeChildAdd && (
             <button
@@ -837,7 +837,7 @@ export default function TaskAddPage() {
           className="ui-input task-add-description-input"
           rows={2}
           aria-label="メモ"
-          placeholder="メモ（任意）: 範囲や手順など。小さく分けるときのヒントになります"
+          placeholder="メモ（任意）: 範囲や手順など"
           value={description}
           maxLength={TASK_DESCRIPTION_MAX_LENGTH}
           disabled={composerLocked}
@@ -884,7 +884,7 @@ export default function TaskAddPage() {
                 />
               </label>
               <label className="task-add-date-field">
-                <span>締切日</span>
+                <span>締切</span>
                 <input
                   type="date"
                   className="ui-input"
@@ -899,7 +899,7 @@ export default function TaskAddPage() {
 
         <div className="task-add-submit">
           <p className="task-add-privacy">
-            タスク名とメモは、小さく分けるときや褒め言葉を作るときにAIへ送られます。個人情報は入力しないでください。
+            タスク名とメモはAIへ送られます。個人情報は入力しないでください。
           </p>
           <div className="task-add-submit-buttons">
             <button
@@ -909,7 +909,9 @@ export default function TaskAddPage() {
               onClick={() => void startSplit()}
             >
               <Icon name="sparkle" />
-              {split.status === 'loading' ? '分けています…' : '小さく分ける'}
+              {split.status === 'loading'
+                ? '分けています…'
+                : 'AIで小さく分ける'}
             </button>
             <button
               type="submit"
