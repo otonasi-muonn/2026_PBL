@@ -110,7 +110,7 @@ export default function RsesFormPage() {
     <main className="page rses-page">
       <h1>アンケート（任意）</h1>
       <p>
-        フロー図の構想では、初回に任意で回答し、約4週間後に同じアンケートへもう一度回答して、自分の変化を確認します（実施方法の詳細は未決定）。回答しなくてもアプリは利用できます。
+        初回と約4週間後の2回、任意で回答できます。回答しなくてもアプリは使えます。
       </p>
       {status === 'answering' || status === 'submitting' ? ( // 回答中または採点中のときはフォームを表示する
         <form onSubmit={handleSubmit}>
@@ -200,18 +200,12 @@ export default function RsesFormPage() {
                 （10〜40点/高いほど自尊感情が高い傾向を示します）
               </p>
               <p className="ui-note">
-                各設問の得点: {scoreResult.itemScores.join(', ')}
-              </p>
-              <p className="ui-note">
                 ※回答と採点結果は、研究用のスプレッドシートに保存されます。（文言はチーム確認中）
               </p>
             </div>
           ) : (
             <p>回答しなくてもアプリは利用できます。</p>
           )}
-          <p>
-            本来はこのあとタスク追加画面へ進む想定です。この画面からは移動しないため、サイドバーから各画面を開いてください。
-          </p>
           <button
             type="button"
             className="ui-button"

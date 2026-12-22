@@ -55,7 +55,7 @@ export default function SplitCandidateEditor({
         {failureMessage ?? (
           <>
             <Icon name="sparkle" className="split-editor-sparkle" />
-            こう分けてみました。自由に直してから追加できます。
+            AIが分けてみました。直してから追加できます。
           </>
         )}
       </p>
@@ -109,7 +109,7 @@ export default function SplitCandidateEditor({
 
       {!valid && (
         <p className="split-editor-message is-invalid">
-          名前が空の小タスクがあります。名前を入力するか、候補から外してください。
+          名前が空の小タスクがあります。
         </p>
       )}
 
