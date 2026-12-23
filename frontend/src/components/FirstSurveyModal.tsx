@@ -3,12 +3,6 @@ import './FirstSurveyModal.css'
 type FirstSurveyModalProps = {
   /** 「回答する」を押したとき（アンケート画面へ移動する） */
   onAnswer: () => void
-  /**
-   * 「すでに回答済みの方はこちら」を押したとき。
-   * この案内が付く前に回答した人は回答済みの記録が無いため、
-   * 本人の申告で回答済みとして記録し、案内を閉じる。
-   */
-  onAlreadyAnswered: () => void
 }
 
 /**
@@ -16,10 +10,7 @@ type FirstSurveyModalProps = {
  * 回答が終わるまで他の操作ができないよう、閉じるボタンは付けない。
  * 今日のタスク進捗100%で右下に出る小さなポップ（TodayPage）とは別のもの。
  */
-export default function FirstSurveyModal({
-  onAnswer,
-  onAlreadyAnswered,
-}: FirstSurveyModalProps) {
+export default function FirstSurveyModal({ onAnswer }: FirstSurveyModalProps) {
   return (
     <div className="first-survey-overlay">
       <div
@@ -60,13 +51,6 @@ export default function FirstSurveyModal({
             autoFocus
           >
             回答する
-          </button>
-          <button
-            type="button"
-            className="first-survey-already"
-            onClick={onAlreadyAnswered}
-          >
-            すでに回答済みの方はこちら
           </button>
         </div>
       </div>

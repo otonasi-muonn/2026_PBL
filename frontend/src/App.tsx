@@ -5,7 +5,6 @@ import AppNav from './components/AppNav'
 import FirstSurveyModal from './components/FirstSurveyModal'
 import Icon from './components/Icon'
 import { useAppData } from './hooks/useAppData'
-import { markRsesAnswered } from './lib/rsesAnswered'
 import TaskAddPage from './pages/TaskAddPage'
 import TodayPage from './pages/TodayPage'
 import WeekPage from './pages/WeekPage'
@@ -70,15 +69,7 @@ export default function App() {
       <AppNav currentPage={currentPage} onNavigate={navigate} />
       <div className="app-main">{renderPage()}</div>
       {needsFirstSurvey && currentPage !== 'rses' && (
-        <FirstSurveyModal
-          onAnswer={() => navigate('rses')}
-          onAlreadyAnswered={() => {
-            // この案内が付く前に回答した人は記録が無いため、申告で回答済みにする
-            void markRsesAnswered().catch((error: unknown) => {
-              console.error('アンケート回答済みの記録に失敗しました', error)
-            })
-          }}
-        />
+        <FirstSurveyModal onAnswer={() => navigate('rses')} />
       )}
     </div>
   )
