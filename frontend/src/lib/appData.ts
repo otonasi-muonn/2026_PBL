@@ -7,6 +7,7 @@ import { onDataChanged } from './dataEvents'
 import { getParticipantId } from './participant'
 import { listPraiseRecords } from './praiseRepository'
 import { getPraiseTone } from './praiseTone'
+import { getRsesAnsweredAt } from './rsesAnswered'
 import { initializeAppData } from './startup'
 import { listTasks } from './taskRepository'
 import type { UserProfile } from './userProfile'
@@ -28,6 +29,8 @@ export type AppDataSnapshot = {
   praiseTone: PraiseTone
   userProfile: UserProfile
   participantId: string | null
+  /** RSES-J アンケートの初回回答日時（未回答なら null） */
+  rsesAnsweredAt: string | null
   /** 読み込みに失敗したときの画面表示用メッセージ */
   errorMessage: string | null
 }
@@ -41,6 +44,7 @@ export type AppDataSource = {
   loadPraiseTone?: () => Promise<PraiseTone>
   loadUserProfile?: () => Promise<UserProfile>
   loadParticipantId: () => Promise<string | null>
+  loadRsesAnsweredAt?: () => Promise<string | null>
   subscribeChanges: (listener: () => void) => () => void
 }
 
@@ -52,6 +56,7 @@ const defaultSource: AppDataSource = {
   loadPraiseTone: getPraiseTone,
   loadUserProfile: getUserProfile,
   loadParticipantId: getParticipantId,
+  loadRsesAnsweredAt: getRsesAnsweredAt,
   subscribeChanges: onDataChanged,
 }
 
@@ -63,6 +68,7 @@ const INITIAL_SNAPSHOT: AppDataSnapshot = {
   praiseTone: DEFAULT_PRAISE_TONE,
   userProfile: DEFAULT_USER_PROFILE,
   participantId: null,
+  rsesAnsweredAt: null,
   errorMessage: null,
 }
 
@@ -91,6 +97,7 @@ export function createAppDataStore(source: AppDataSource = defaultSource) {
         participantId,
         praiseTone,
         userProfile,
+        rsesAnsweredAt,
       ] = await Promise.all([
         source.loadTasks(),
         source.loadCalendarEvents
@@ -104,6 +111,9 @@ export function createAppDataStore(source: AppDataSource = defaultSource) {
         source.loadUserProfile
           ? source.loadUserProfile()
           : Promise.resolve(DEFAULT_USER_PROFILE),
+        source.loadRsesAnsweredAt
+          ? source.loadRsesAnsweredAt()
+          : Promise.resolve(null),
       ])
       if (loadId !== latestLoad) return
       setSnapshot({
@@ -114,6 +124,7 @@ export function createAppDataStore(source: AppDataSource = defaultSource) {
         praiseTone,
         userProfile,
         participantId,
+        rsesAnsweredAt,
         errorMessage: null,
       })
     } catch (error) {
