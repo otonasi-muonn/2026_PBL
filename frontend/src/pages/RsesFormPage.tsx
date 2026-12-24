@@ -3,6 +3,8 @@ import { requestRsesScore } from '../lib/api'
 import { createId } from '../lib/id'
 import { getOrCreateParticipantId } from '../lib/participant'
 import { rsesFailureMessage } from '../lib/rses'
+import { markRsesAnswered } from '../lib/rsesAnswered'
+import type { Page } from '../types'
 import type {
   RsesAnswerValue,
   RsesScoreResultData,
@@ -30,7 +32,22 @@ const ANSWER_OPTIONS: { value: RsesAnswerValue; label: string }[] = [
   { value: 'strongly_agree', label: '強くそう思う' },
 ]
 
-export default function RsesFormPage() {
+type RsesFormPageProps = {
+  /**
+   * 初回利用時（タスクも予定も無いとき）の必須回答かどうか。
+   * true のときはスキップできず、回答が終わるまで他の画面へ進めない。
+   */
+  required?: boolean
+  onNavigate?: (page: Page) => void
+}
+
+export default function RsesFormPage({
+  required: requiredProp = false,
+  onNavigate,
+}: RsesFormPageProps) {
+  // 回答が終わると回答済みが記録されて required が false に変わるため、
+  // 画面を開いた時点の必須かどうかを保持し、完了画面まで表示をそろえる
+  const [required] = useState(requiredProp)
   // 設問番号（1〜10）をキーにして、API 仕様の英語の回答値を保持する
   const [answers, setAnswers] = useState<Record<number, RsesAnswerValue>>({})
   // 画面の状態（submitting を加えることで通信中のボタン連打を防ぐ）
@@ -98,6 +115,12 @@ export default function RsesFormPage() {
     })
 
     if (result.ok) {
+      // 初回利用時の案内を止めるため、回答済みであることを端末に記録する
+      try {
+        await markRsesAnswered()
+      } catch (error) {
+        console.error('アンケート回答済みの記録に失敗しました', error)
+      }
       setScoreResult(result.score)
       setStatus('completed')
     } else {
@@ -108,9 +131,11 @@ export default function RsesFormPage() {
 
   return (
     <main className="page rses-page">
-      <h1>アンケート（任意）</h1>
+      <h1>{required ? 'アンケート' : 'アンケート（任意）'}</h1>
       <p>
-        初回と約4週間後の2回、任意で回答できます。回答しなくてもアプリは使えます。
+        {required
+          ? 'はじめにアンケートへの回答をお願いします。回答が終わるまで他の操作はできません。'
+          : '初回と約4週間後の2回、任意で回答できます。回答しなくてもアプリは使えます。'}
       </p>
       {status === 'answering' || status === 'submitting' ? ( // 回答中または採点中のときはフォームを表示する
         <form onSubmit={handleSubmit}>
@@ -167,17 +192,19 @@ export default function RsesFormPage() {
             >
               {isSubmitting ? '採点中...' : '回答を完了する'}
             </button>
-            <button
-              type="button"
-              className="ui-button"
-              disabled={isSubmitting}
-              onClick={() => {
-                setErrorMessage(null)
-                setStatus('skipped')
-              }}
-            >
-              スキップする
-            </button>
+            {!required && (
+              <button
+                type="button"
+                className="ui-button"
+                disabled={isSubmitting}
+                onClick={() => {
+                  setErrorMessage(null)
+                  setStatus('skipped')
+                }}
+              >
+                スキップする
+              </button>
+            )}
           </div>
           <p className="rses-help">
             すべての設問を選ぶと「回答を完了する」を押せます。
@@ -206,21 +233,32 @@ export default function RsesFormPage() {
           ) : (
             <p>回答しなくてもアプリは利用できます。</p>
           )}
-          <button
-            type="button"
-            className="ui-button"
-            onClick={() => {
-              if (status === 'completed') {
-                setAnswers({})
-                setScoreResult(null)
-              }
-              pendingSubmission.current = null
-              setErrorMessage(null)
-              setStatus('answering')
-            }}
-          >
-            {status === 'completed' ? '最初からやり直す' : 'アンケートに戻る'}
-          </button>
+          <div className="rses-actions">
+            {required && status === 'completed' && onNavigate && (
+              <button
+                type="button"
+                className="ui-button ui-button-strong"
+                onClick={() => onNavigate('today')}
+              >
+                今日のタスクへ
+              </button>
+            )}
+            <button
+              type="button"
+              className="ui-button"
+              onClick={() => {
+                if (status === 'completed') {
+                  setAnswers({})
+                  setScoreResult(null)
+                }
+                pendingSubmission.current = null
+                setErrorMessage(null)
+                setStatus('answering')
+              }}
+            >
+              {status === 'completed' ? '最初からやり直す' : 'アンケートに戻る'}
+            </button>
+          </div>
         </section>
       )}
     </main>
